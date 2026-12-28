@@ -36,6 +36,9 @@ export function Component() {
           This is the TV
         </Link>
       </div>
+      <Link to="/privacy" className="inline-block py-2 text-sm text-muted-foreground underline underline-offset-4">
+        Privacy
+      </Link>
     </div>
   )
 }

@@ -20,6 +20,7 @@ export const routes: RouteObject[] = [
         Component: Frame,
         children: [
           { path: "/", lazy: () => import("@/screens/lobby") },
+          { path: "/privacy", lazy: () => import("@/screens/privacy") },
           { path: "/sign-in", lazy: () => import("@/screens/sign-in") },
           { path: "/join/:code/:team", lazy: () => import("@/screens/join") },
           { path: "/room/:code", lazy: () => import("@/screens/room") },

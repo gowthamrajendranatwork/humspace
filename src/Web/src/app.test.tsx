@@ -600,3 +600,11 @@ test("a player with twenty movies has to remove one first", async () => {
   expect(await screen.findByText(/You added 20 movies/)).toBeVisible()
   expect(screen.queryByLabelText("Add a movie")).not.toBeInTheDocument()
 })
+
+test("the first page leads to the privacy page", async () => {
+  const user = userEvent.setup()
+  renderApp("/", { "GET /auth/session": signedOut })
+  await user.click(await screen.findByRole("link", { name: "Privacy" }))
+  expect(await screen.findByRole("heading", { name: "Privacy", level: 1 })).toBeVisible()
+  expect(screen.getByText(/You need no account/)).toBeVisible()
+})

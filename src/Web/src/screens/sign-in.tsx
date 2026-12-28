@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Navigate, useSearchParams } from "react-router"
+import { Link, Navigate, useSearchParams } from "react-router"
 
 import { buttonVariants } from "@/components/ui/button"
 import { sessionQuery } from "@/lib/api"
@@ -29,6 +29,12 @@ export function Component() {
       <a href={`/auth/login?returnUrl=${encodeURIComponent(returnUrl)}`} className={buttonVariants({ size: "lg", className: "w-full" })}>
         Sign in
       </a>
+      <p className="text-sm text-muted-foreground">
+        We keep your name and email address, and nothing else from your account.{" "}
+        <Link to="/privacy" className="underline underline-offset-4">
+          Privacy
+        </Link>
+      </p>
     </div>
   )
 }

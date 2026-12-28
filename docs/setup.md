@@ -62,9 +62,9 @@ The first run prints two DNS records to add where your domain is registered. You
 
 Without this, only members of your own Entra directory can sign in. Players and the TV never sign in.
 
-1. In the [Google Cloud console](https://console.cloud.google.com/auth/overview), create a project, then set up **Google Auth Platform** with the audience **External**. Ask for no scopes beyond name and email. Under **Branding**, add your own domain to the authorized domains. Until Google verifies the brand, the sign-in page shows your domain instead of the app's name.
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/overview), create a project, then set up **Google Auth Platform** with the audience **External**. Add no scopes: the app asks only for name and email. Under **Branding**, add your main domain, such as `example.com`, to the authorized domains. It covers the addresses under it. Leave the logo empty, because a logo needs verification.
 2. Under **Clients**, create a client of the type **Web application**. Add one redirect address for each environment, ending in `/auth/google`, for example `https://play.example.com/auth/google`. `scripts/release.sh` prints the address of staging at the end of a release.
-3. Under **Audience**, choose **Publish app**. Until then, only test users that you list can sign in.
+3. Under **Audience**, the status can stay **Testing** at first. Google [makes an exception](https://support.google.com/cloud/answer/15549945) for apps that ask only for name and email: people who are not on the list of test users can sign in too. Before a public launch, choose **Publish app**. That needs links to your first page and to `/privacy`, so read `src/Web/src/screens/privacy.tsx` first and make it true for you. To show the app's name on Google's page, then ask for brand verification. Google checks that you own every authorized domain, so give staging its own Google project before that.
 4. Give the values to GitHub. The two marked `secret` ask for the value, so it does not end up in your shell history:
 
 ```bash
