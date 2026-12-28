@@ -1,5 +1,7 @@
 import type { ReactNode } from "react"
 
+const contact = "Gowtham.Rajendran.At.Work@Gmail.com"
+
 /** Keep this true: when the app stores something new, or keeps it longer, change this page in the same pull request. */
 export function Component() {
   return (
@@ -36,6 +38,17 @@ export function Component() {
         <li>Google handles the sign-in of hosts.</li>
         <li>We share your data with nobody else, unless the law requires it.</li>
       </Part>
+
+      <section className="space-y-2">
+        <h2 className="text-2xl font-bold">Questions, or delete my data</h2>
+        <p>
+          Write to{" "}
+          <a href={`mailto:${contact}`} className="break-all underline underline-offset-4">
+            {contact}
+          </a>
+          .
+        </p>
+      </section>
     </article>
   )
 }

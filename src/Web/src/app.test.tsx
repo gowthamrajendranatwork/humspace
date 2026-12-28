@@ -607,4 +607,5 @@ test("the first page leads to the privacy page", async () => {
   await user.click(await screen.findByRole("link", { name: "Privacy" }))
   expect(await screen.findByRole("heading", { name: "Privacy", level: 1 })).toBeVisible()
   expect(screen.getByText(/You need no account/)).toBeVisible()
+  expect(screen.getByRole("link", { name: /@/ })).toHaveAttribute("href", expect.stringMatching(/^mailto:/))
 })
