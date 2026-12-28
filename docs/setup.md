@@ -60,7 +60,7 @@ The first run prints two DNS records to add where your domain is registered. You
 
 Without this, only members of your own Entra directory can sign in. Players and the TV never sign in.
 
-1. In the [Google Cloud console](https://console.cloud.google.com/auth/overview), create a project, then set up **Google Auth Platform** with the audience **External**. Ask for no scopes beyond name and email, which need no review by Google.
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/overview), create a project, then set up **Google Auth Platform** with the audience **External**. Ask for no scopes beyond name and email. Under **Branding**, add your own domain to the authorized domains. Until Google verifies the brand, the sign-in page shows your domain instead of the app's name.
 2. Under **Clients**, create a client of the type **Web application**. Add one redirect address for each environment, ending in `/auth/google`, for example `https://play.example.com/auth/google`. `scripts/release.sh` prints the address of staging at the end of a release.
 3. Under **Audience**, choose **Publish app**. Until then, only test users that you list can sign in.
 4. Give the values to GitHub. The two marked `secret` ask for the value, so it does not end up in your shell history:
