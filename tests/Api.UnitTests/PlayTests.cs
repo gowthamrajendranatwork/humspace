@@ -46,7 +46,7 @@ public class PlayTests
         Do(Move.Start, Actor);
     }
 
-    private GameView See(Sender sender) => GameView.For(play, sender, null, now);
+    private GameView See(Sender sender) => GameView.For(play, sender, null, "Letters", now);
 
     [Fact]
     public void Teams_take_turns_until_each_player_had_one_then_the_game_ends()
@@ -124,11 +124,11 @@ public class PlayTests
         StartGame(1);
         Do(Move.Show, Actor);
         Assert.Equal("Film", See(Actor).Turn!.Title);
-        Assert.All([Rival, Teammate, Tv, Host], s => Assert.Null(See(s).Turn!.Title));
+        Assert.All([Rival, Teammate, Tv, Host], s => Assert.Equal((null, null), (See(s).Turn!.Title, See(s).Turn!.Letters)));
 
         Do(Move.Start, Actor);
-        Assert.All([Actor, Rival, Rival with { IsHost = true }], s => Assert.Equal("Film", See(s).Turn!.Title));
-        Assert.All([Teammate, Tv, Host, Teammate with { IsHost = true }], s => Assert.Null(See(s).Turn!.Title));
+        Assert.All([Actor, Rival, Rival with { IsHost = true }], s => Assert.Equal(("Film", "Letters"), (See(s).Turn!.Title, See(s).Turn!.Letters)));
+        Assert.All([Teammate, Tv, Host, Teammate with { IsHost = true }], s => Assert.Equal((null, null), (See(s).Turn!.Title, See(s).Turn!.Letters)));
     }
 
     [Fact]
