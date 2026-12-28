@@ -1,7 +1,11 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Api.Accounts;
 using Api.Analysis;
 using Api.Data;
 using Api.Notes;
 using Api.Platform;
+using Api.Rooms;
 
 var migrateOnly = args.Contains("migrate");
 
@@ -39,6 +43,8 @@ builder.AddWeb();
 builder.AddAnalysisClient();
 builder.Services.AddProblemDetails();
 builder.Services.AddValidation();
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false)));
+builder.Services.AddScoped<CurrentAccount>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 
 builder.Services.AddSingleton(TimeProvider.System);
@@ -51,6 +57,8 @@ app.UseSecurity();
 
 app.MapPlatformEndpoints();
 app.MapSignIn();
+app.MapAccounts();
+app.MapRooms();
 app.MapNotes();
 app.MapWeb();
 

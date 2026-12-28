@@ -4,8 +4,8 @@ import type { ReactNode } from "react"
 export function Message({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-3 py-16 text-center">
-      <h1 className="text-lg font-medium">{title}</h1>
-      <div className="flex max-w-sm flex-col items-center gap-4 text-sm text-muted-foreground">{children}</div>
+      <h1 className="text-2xl font-bold">{title}</h1>
+      <div className="flex max-w-sm flex-col items-center gap-4 text-base text-muted-foreground">{children}</div>
     </div>
   )
 }

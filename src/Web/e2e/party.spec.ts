@@ -1,0 +1,113 @@
+import { AxeBuilder } from "@axe-core/playwright"
+import { expect, test as base, type BrowserContextOptions, type Page } from "@playwright/test"
+
+type Open = (options?: BrowserContextOptions) => Promise<Page>
+
+/** Each page is another device: its own cookies. Fails when any of them reports a problem, such as a blocked file. */
+const test = base.extend<{ device: Open }>({
+  device: async ({ browser, contextOptions }, provide) => {
+    const problems: string[] = []
+    await provide(async (options) => {
+      const context = await browser.newContext({ ...contextOptions, ...options })
+      const page = await context.newPage()
+      page.on("pageerror", (error) => problems.push(error.message))
+      page.on("console", (message) => {
+        // The test itself switches the network off once.
+        if (message.type() === "error" && !message.text().includes("ERR_INTERNET_DISCONNECTED")) {
+          problems.push(message.text())
+        }
+      })
+      return page
+    })
+    await Promise.all(browser.contexts().map((context) => context.close()))
+    expect(problems).toEqual([])
+  },
+})
+
+async function expectAccessible(page: Page) {
+  // Colors are measured after animations end.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))))
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([])
+  const tooWide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(tooWide, "the page scrolls sideways").toBeLessThanOrEqual(0)
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`a party gathers: invite, open a room, join two teams, see it on the TV (${colorScheme})`, async ({ device }, info) => {
+    const run = `${info.project.name}-${colorScheme}-${Date.now()}`
+
+    // The owner makes a code for one new host. Local containers sign you in without a password.
+    const owner = await device({ colorScheme })
+    await owner.goto("/auth/login?user=dev&returnUrl=/owner")
+    await owner.getByLabel("Who is it for?").fill(run)
+    await owner.getByRole("button", { name: "Create the code" }).click()
+    const testerCode = await owner.getByText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/).innerText()
+    await expect(owner.getByRole("button", { name: `End now: ${run}` })).toBeVisible()
+    await expectAccessible(owner)
+
+    const host = await device({ colorScheme })
+    await host.goto("/")
+    await expectAccessible(host)
+    await host.getByRole("link", { name: "Host a game" }).click()
+    await expect(host.getByRole("heading", { name: "Sign in to host" })).toBeVisible()
+    await expectAccessible(host)
+    await host.goto(`/auth/login?user=host-${run}&returnUrl=/host`)
+    await host.getByLabel("Tester code").fill(testerCode)
+    await expectAccessible(host)
+    await host.getByRole("button", { name: "Use this code" }).click()
+    await host.getByRole("button", { name: "Open a room" }).click()
+    await expect(host).toHaveURL(/\/room\/[A-Z]{4}$/)
+    const code = host.url().slice(-4)
+    await expect(host.getByRole("heading", { name: "Join your own game" })).toBeVisible()
+    await expectAccessible(host)
+
+    const tv = await device({ colorScheme, viewport: { width: 1920, height: 1080 }, isMobile: false })
+    await tv.goto("/tv")
+    await expectAccessible(tv)
+    await tv.getByLabel("Room code").fill(code.toLowerCase())
+    await tv.getByRole("button", { name: "Go" }).click()
+    await expect(tv.getByRole("img", { name: /Code to join/ })).toHaveCount(2)
+
+    await host.getByLabel("Your name").fill("Ravi")
+    await host.getByRole("radio", { name: "Blue" }).check()
+    await host.getByRole("button", { name: "Join the Blue team" }).click()
+    const asha = await device({ colorScheme })
+    await asha.goto(`/join/${code}/red`)
+    await expectAccessible(asha)
+    await asha.getByLabel("Your name").fill("Asha")
+    await asha.getByRole("button", { name: "Join the Red team" }).click()
+    await expect(tv.getByRole("listitem")).toHaveText(["Asha", "Ravi"])
+    await expectAccessible(tv)
+    await expectAccessible(host)
+    await expectAccessible(asha)
+
+    // The other team's code.
+    await asha.goto(`/join/${code}/blue`)
+    await expect(asha.getByRole("heading", { name: "Asha, move to Blue?" })).toBeVisible()
+    await expectAccessible(asha)
+    await asha.getByRole("button", { name: "Move to Blue" }).click()
+    await expect(tv.getByRole("listitem")).toHaveText(["Ravi", "Asha"])
+    await expect(tv.getByText("Waiting for the first player")).toHaveCount(1)
+
+    // The network drops for a moment. The TV keeps the teams.
+    await tv.context().setOffline(true)
+    await expect(tv.getByText("Reconnecting…")).toBeVisible()
+    await expect(tv.getByRole("listitem")).toHaveCount(2)
+    await tv.context().setOffline(false)
+    await expect(tv.getByText("Reconnecting…")).toBeHidden()
+
+    await host.getByRole("button", { name: "Remove Asha" }).click()
+    await expectAccessible(host)
+    await host.getByRole("button", { name: "Remove", exact: true }).click()
+    await expect(asha.getByRole("heading", { name: "Join the game" })).toBeVisible()
+    await expect(tv.getByRole("listitem")).toHaveText(["Ravi"])
+
+    await host.reload() // The address of a screen must work on its own.
+    await expect(host.getByRole("heading", { name: "Ravi" })).toBeVisible()
+    await host.getByRole("button", { name: "Sign out" }).click()
+    await expect(host.getByRole("link", { name: "Host a game" })).toBeVisible()
+    await host.goto("/host")
+    await expect(host).toHaveURL(/sign-in/)
+  })
+}

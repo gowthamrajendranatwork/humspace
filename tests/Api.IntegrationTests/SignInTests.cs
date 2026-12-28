@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Web;
+using Api.Accounts;
 using Api.Platform;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -14,15 +15,15 @@ public class SignInTests(ApiFixture api)
         app.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 
     /// <summary>Follows the redirects a browser would, and returns the response that sets the session cookie.</summary>
-    private static async Task<HttpResponseMessage> SignInAsync(HttpClient browser, string user, string returnUrl = "/")
+    private static async Task<HttpResponseMessage> SignInAsync(HttpClient browser, string user, string returnUrl = "/", string callback = "/auth/callback")
     {
         var start = await browser.GetAsync($"/auth/login?returnUrl={Uri.EscapeDataString(returnUrl)}", Ct);
         Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
         Assert.StartsWith(FakeEntra.Authority + "/authorize", start.Headers.Location!.ToString(), StringComparison.Ordinal);
         var query = HttpUtility.ParseQueryString(start.Headers.Location.Query);
-        Assert.Equal("https://localhost/auth/callback", query["redirect_uri"]);
+        Assert.Equal("https://localhost" + callback, query["redirect_uri"]);
         Assert.Equal("S256", query["code_challenge_method"]);
-        return await browser.GetAsync($"/auth/callback?code={Uri.EscapeDataString($"{user}|{query["nonce"]}")}&state={Uri.EscapeDataString(query["state"]!)}", Ct);
+        return await browser.GetAsync($"{callback}?code={Uri.EscapeDataString($"{user}|{query["nonce"]}")}&state={Uri.EscapeDataString(query["state"]!)}", Ct);
     }
 
     [Fact]
@@ -93,6 +94,22 @@ public class SignInTests(ApiFixture api)
     [InlineData("")]
     public async Task Signing_in_never_leads_to_another_site(string returnUrl) =>
         Assert.Equal("/", (await SignInAsync(Browser(api.Factory), "open-redirect", returnUrl)).Headers.Location!.ToString());
+
+    [Theory]
+    [InlineData("owner", true)]
+    [InlineData("someone-else", false)]
+    [InlineData("unverified-owner", false)]
+    public async Task With_google_set_up_hosts_use_it_and_only_the_owners_confirmed_email_is_owner(string user, bool isOwner)
+    {
+        await using var app = api.StartAnotherCopy(
+            ("Authentication:Schemes:Google:Authority", FakeEntra.Authority),
+            ("Authentication:Schemes:Google:ClientId", FakeEntra.ClientId),
+            ("Authentication:Schemes:Google:ClientSecret", FakeEntra.GoogleSecret),
+            ("Owner:Emails", "owner@test.example,unverified-owner@test.example"));
+        var browser = Browser(app);
+        await SignInAsync(browser, user, callback: "/auth/google");
+        Assert.Equal(new AccountView("Name of " + user, isOwner, isOwner), await browser.GetFromJsonAsync<AccountView>("/api/account", Ct));
+    }
 
     [Fact]
     public async Task A_cancelled_sign_in_returns_to_the_sign_in_page()

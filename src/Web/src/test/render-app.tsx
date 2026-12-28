@@ -10,11 +10,14 @@ import { createQueryClient } from "@/lib/api"
 type Answer = { status?: number; body?: unknown }
 
 export const signedIn: Answer = { body: { signedIn: true, name: "Ada" } }
+export const signedOut: Answer = { body: { signedIn: false, name: null } }
 
-/** Opens the real app at an address. `answers` stands in for the API: "GET /api/notes" -> what it returns. */
+/** Opens the real app at an address. `answers` stands in for the API: "GET /api/rooms" -> what it returns. */
 export function renderApp(path: string, answers: Record<string, Answer | (() => Answer)>) {
   const calls = vi.fn<typeof fetch>(async (url, options) => {
-    const answer = answers[`${options?.method ?? "GET"} ${String(url)}`] ?? { status: 404 }
+    const request = `${options?.method ?? "GET"} ${String(url)}`
+    // Unless a test says otherwise, nothing new has happened in a room since the last answer.
+    const answer = answers[request] ?? { status: request.includes("?since=") ? 204 : 404 }
     const { status = 200, body } = typeof answer === "function" ? answer() : answer
     return new Response(body === undefined ? null : JSON.stringify(body), { status })
   })

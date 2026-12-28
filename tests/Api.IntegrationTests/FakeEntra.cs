@@ -9,11 +9,12 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Api.IntegrationTests;
 
-/// <summary>Stands in for Microsoft Entra: says where to sign in, then swaps a code for an identity token.</summary>
+/// <summary>Stands in for Microsoft Entra, and for Google: says where to sign in, then swaps a code for an identity token.</summary>
 internal sealed class FakeEntra : HttpMessageHandler
 {
     public const string Authority = "https://entra.test";
     public const string ClientId = "web-client";
+    public const string GoogleSecret = "google-secret";
 
     private readonly RsaSecurityKey key = new(RSA.Create(2048)) { KeyId = "key-1" };
 
@@ -35,7 +36,7 @@ internal sealed class FakeEntra : HttpMessageHandler
     // The test puts the user and the nonce in the code, because this fake remembers nothing.
     private HttpResponseMessage Token(System.Collections.Specialized.NameValueCollection form)
     {
-        var proven = form["client_assertion"] == FakeIdentity.Proof && !string.IsNullOrEmpty(form["code_verifier"]);
+        var proven = (form["client_assertion"] == FakeIdentity.Proof || form["client_secret"] == GoogleSecret) && !string.IsNullOrEmpty(form["code_verifier"]);
         if (!proven || form["code"]?.Split('|') is not [var user, var nonce])
         {
             return new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = JsonContent.Create(new { error = "invalid_client" }) };
@@ -45,7 +46,8 @@ internal sealed class FakeEntra : HttpMessageHandler
         {
             Issuer = Authority,
             Audience = ClientId,
-            Subject = new ClaimsIdentity([new("sub", user), new("name", "Name of " + user), new("nonce", nonce), new("tid", "not needed")]),
+            Subject = new ClaimsIdentity([new("sub", user), new("name", "Name of " + user), new("nonce", nonce), new("tid", "not needed"),
+                new("email", user + "@test.example"), new("email_verified", user.StartsWith("unverified", StringComparison.Ordinal) ? "false" : "true", ClaimValueTypes.Boolean)]),
             Expires = DateTime.UtcNow.AddMinutes(5),
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.RsaSha256),
         });

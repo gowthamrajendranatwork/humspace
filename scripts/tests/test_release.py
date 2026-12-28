@@ -72,6 +72,14 @@ def test_a_good_release_goes_through_a_canary_to_everyone(azure: Azure) -> None:
     assert azure.state["apps"]["ca-api"]["revisions"] == {"ca-api--v1": False, "ca-api--v2": True}
 
 
+def test_half_of_the_google_settings_stops_the_release_before_anything_changes(azure: Azure) -> None:
+    result = azure.release("v2", GOOGLE_CLIENT_ID="id")
+    assert result.returncode == 1
+    assert "GOOGLE_CLIENT_SECRET" in result.stdout + result.stderr
+    assert azure.live() == ["v1", "v1"] and not azure.state["log"]
+    assert azure.release("v2", GOOGLE_CLIENT_ID="id", GOOGLE_CLIENT_SECRET="s").returncode == 0
+
+
 def test_an_older_version_approved_late_does_not_replace_a_newer_one(azure: Azure) -> None:
     # Stands in for the history: "git merge-base --is-ancestor OLD NEW" succeeds when OLD came first.
     git = azure.bin / "git"

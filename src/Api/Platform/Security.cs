@@ -24,18 +24,33 @@ public static class Security
             o.KnownProxies.Clear();
         });
 
-        var perMinute = builder.Configuration.GetValue("RateLimit:PerMinute", 120);
+        builder.Services.AddSingleton<Device>();
+        builder.Services.AddSingleton<Guesses>();
+
+        // A party shares one internet address, and each phone asks for news every second. So count each person or
+        // device on its own, and keep a much higher limit for the whole address against someone who throws cookies away.
+        var perPerson = builder.Configuration.GetValue("RateLimit:PerMinute", 300);
+        var perAddress = builder.Configuration.GetValue("RateLimit:PerAddressPerMinute", 3000);
         builder.Services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(http =>
-                http.Request.Path.StartsWithSegments("/health", StringComparison.Ordinal)
-                    ? RateLimitPartition.GetNoLimiter("health")
-                    : RateLimitPartition.GetFixedWindowLimiter(
-                        http.User.FindFirstValue("sub") ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                        _ => new FixedWindowRateLimiterOptions { PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1) }));
+            o.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+                PerMinute(perAddress, http => "address " + AddressOf(http)),
+                PerMinute(perPerson, http =>
+                    http.User.FindFirstValue("sub") is { } user ? "user " + user
+                    : http.RequestServices.GetRequiredService<Device>().Find(http) is { } device ? "device " + device
+                    : "address " + AddressOf(http)));
         });
     }
+
+    public static string AddressOf(HttpContext http) => http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    private static PartitionedRateLimiter<HttpContext> PerMinute(int limit, Func<HttpContext, string> who) =>
+        PartitionedRateLimiter.Create<HttpContext, string>(http =>
+            http.Request.Path.StartsWithSegments("/health", StringComparison.Ordinal)
+                ? RateLimitPartition.GetNoLimiter("health")
+                : RateLimitPartition.GetFixedWindowLimiter(
+                    who(http), _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1) }));
 
     public static void UseSecurity(this WebApplication app)
     {

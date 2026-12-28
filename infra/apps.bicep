@@ -20,6 +20,15 @@ param customDomains { name: string, certificateId: string, bindingType: string }
 @description('Client ID of the app registration that tokens are issued for.')
 param authClientId string
 
+@description('The Google client that hosts sign in with. Without one, only members of your own Entra directory can sign in.')
+param googleClientId string = ''
+@secure()
+param googleClientSecret string = ''
+
+@description('Who may open the owner page: email addresses, separated by commas.')
+@secure() // Not a password, but a personal detail that deployment history should not show.
+param ownerEmails string = ''
+
 var suffix = '${prefix}-${environmentName}'
 var authority = '${az.environment().authentication.loginEndpoint}${tenant().tenantId}/v2.0'
 
@@ -51,6 +60,19 @@ var scale = {
 }
 var newApiRevision = 'ca-api--${version}'
 var newAnalysisRevision = 'ca-analysis--${version}'
+
+// Azure refuses empty secrets, so leave out what is not set.
+var apiSecrets = concat(
+  empty(googleClientSecret) ? [] : [{ name: 'google-client-secret', value: googleClientSecret }],
+  empty(ownerEmails) ? [] : [{ name: 'owner-emails', value: ownerEmails }]
+)
+var signInSettings = concat(
+  empty(googleClientId) ? [] : [
+    { name: 'Authentication__Schemes__Google__ClientId', value: googleClientId }
+    { name: 'Authentication__Schemes__Google__ClientSecret', secretRef: 'google-client-secret' }
+  ],
+  empty(ownerEmails) ? [] : [{ name: 'Owner__Emails', secretRef: 'owner-emails' }]
+)
 
 func traffic(stable string, new string) object[] => empty(stable) || stable == new
   ? [{ revisionName: new, weight: 100 }]
@@ -118,6 +140,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
         traffic: traffic(apiStableRevision, newApiRevision)
       }
       registries: [{ server: registryServer, identity: apiIdentity.id }]
+      secrets: apiSecrets
     }
     template: {
       revisionSuffix: version
@@ -129,7 +152,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
           image: apiImage
           resources: { cpu: json('0.5'), memory: '1Gi' }
           probes: probes
-          env: [
+          env: concat([
             { name: 'APP_VERSION', value: version }
             { name: 'AZURE_CLIENT_ID', value: apiIdentity.properties.clientId }
             { name: 'AZURE_TOKEN_CREDENTIALS', value: 'ManagedIdentityCredential' }
@@ -147,7 +170,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
             { name: 'Web__AssetOrigin', value: 'https://${newApiRevision}.${environment.properties.defaultDomain}' }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: insights.properties.ConnectionString }
             { name: 'OTEL_SERVICE_NAME', value: 'api' }
-          ]
+          ], signInSettings)
         }
       ]
     }

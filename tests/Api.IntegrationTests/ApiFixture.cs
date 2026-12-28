@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using Api.Analysis;
 using Api.Data;
 using Api.IntegrationTests;
+using Api.Platform;
 using Azure.Core;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
@@ -27,6 +28,7 @@ namespace Api.IntegrationTests;
 public sealed class ApiFixture : IAsyncLifetime
 {
     public const string AssetOrigin = "https://version-1.test";
+    public const string OwnerEmail = "owner@test.example";
     private const string Issuer = "https://tests.example";
     private const string Audience = "api";
     private static readonly byte[] SigningKey = RandomNumberGenerator.GetBytes(32);
@@ -89,22 +91,39 @@ public sealed class ApiFixture : IAsyncLifetime
         Directory.Delete(webRoot, recursive: true);
     }
 
-    public WebApplicationFactory<Program> StartAnotherCopy() => Start(ApiConnectionString);
+    public WebApplicationFactory<Program> StartAnotherCopy(params (string Name, string Value)[] settings) =>
+        Start(ApiConnectionString).WithWebHostBuilder(web =>
+        {
+            foreach (var (name, value) in settings)
+            {
+                web.UseSetting(name, value);
+            }
+        });
 
-    public HttpClient Anonymous() => Factory.CreateClient();
-
-    public HttpClient SignedInAs(string user)
+    /// <summary>A phone or a TV: it keeps cookies, and nobody has signed in on it.</summary>
+    public HttpClient Phone(WebApplicationFactory<Program>? app = null)
     {
-        var client = Factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TokenFor(user, Audience));
+        var client = (app ?? Factory).CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("X-Requested-With", "web");
         return client;
     }
 
-    public static string TokenFor(string user, string audience) => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+    public HttpClient Anonymous() => Factory.CreateClient();
+
+    public HttpClient Owner() => SignedInAs("owner", OwnerEmail);
+
+    public HttpClient SignedInAs(string user, string? email = null)
+    {
+        var client = Phone();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TokenFor(user, Audience, email));
+        return client;
+    }
+
+    public static string TokenFor(string user, string audience, string? email = null) => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
     {
         Issuer = Issuer,
         Audience = audience,
-        Subject = new ClaimsIdentity([new Claim("sub", user)]),
+        Subject = new ClaimsIdentity([new Claim("sub", user), new Claim("name", "Name of " + user), new Claim("email", email ?? user + "@test.example")]),
         Expires = DateTime.UtcNow.AddMinutes(5),
         SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(SigningKey), SecurityAlgorithms.HmacSha256),
     });
@@ -124,6 +143,10 @@ public sealed class ApiFixture : IAsyncLifetime
             web.UseSetting("Authentication:Schemes:Bearer:SigningKeys:0:Value", Convert.ToBase64String(SigningKey));
             web.UseSetting("Authentication:Schemes:OpenIdConnect:Authority", FakeEntra.Authority);
             web.UseSetting("Authentication:Schemes:OpenIdConnect:ClientId", FakeEntra.ClientId);
+            web.UseSetting("Owner:Emails", "someone@test.example, Owner@test.example");
+            web.UseSetting("RateLimit:PerMinute", "10000"); // Every test comes from the same address.
+            web.UseSetting("RateLimit:PerAddressPerMinute", "100000");
+            web.UseSetting("RateLimit:WrongCodes", "1000");
             web.UseSetting("Web:AssetOrigin", AssetOrigin);
             web.UseWebRoot(webRoot);
             web.ConfigureTestServices(services =>
@@ -131,6 +154,7 @@ public sealed class ApiFixture : IAsyncLifetime
                 services.AddHttpClient<AnalysisClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeAnalysis());
                 services.AddSingleton<TokenCredential>(new FakeIdentity());
                 services.Configure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, o => o.BackchannelHttpHandler = new FakeEntra());
+                services.Configure<OpenIdConnectOptions>(SignIn.Google, o => o.BackchannelHttpHandler = new FakeEntra());
             });
         });
 

@@ -1,6 +1,8 @@
-# FireStarter
+# Humspace
 
-A starting point for new projects. Merge a pull request and it goes live by itself, but only if every gate passes.
+Party games for the family, at play.humspace.ai. The first is Dumb Charades with Tamil movies: two teams, one TV, and everyone on their own phone. Built on [FireStarter](https://github.com/gowthamrajendranatwork/FireStarter).
+
+Merge a pull request and it goes live by itself, but only if every gate passes.
 
 | Part | What it is |
 | --- | --- |
@@ -11,7 +13,7 @@ A starting point for new projects. Merge a pull request and it goes live by itse
 | `scripts` | Release, rollback, one-time setup and teardown |
 | `.github/workflows` | Quality gates, release, rollback, nightly scan |
 
-The notes feature is only an example. It shows sign-in, per-user data, screens, a database table and a call to Python.
+The API code follows the game: `Accounts` is who may host, `Rooms` is a party with its two teams. `Notes` and `services/analysis` are examples left from FireStarter. The screens no longer use them, and a later release removes them.
 
 ## Run it on your computer
 
@@ -22,7 +24,7 @@ cp .env.example .env
 docker compose up --build --wait api
 ```
 
-Then open http://localhost:8080. Local sign-in needs no password.
+Then open http://localhost:8080. Local sign-in needs no password and makes you the owner. To try the whole thing: open a room under **Host a game**, open http://localhost:8080/tv in a second window, and join from a private window, which counts as another phone.
 
 To work on the screens with instant updates, keep the containers running and start `npm ci && npm run dev` in `src/Web`. Add a component with `npx shadcn add <name>`, and change colors in `src/Web/src/index.css`.
 
@@ -50,9 +52,9 @@ uv run --no-project --with pytest --with jmespath pytest scripts/tests   # relea
 
 To go back later: **Actions > rollback > Run workflow**. See [the runbook](docs/runbook.md), or [practise it](docs/practice-rollback.md).
 
-## Start a new project from it
+## Set it up in Azure
 
-Follow [docs/setup.md](docs/setup.md), then work through [docs/production-checklist.md](docs/production-checklist.md).
+Follow [docs/setup.md](docs/setup.md), then work through [docs/production-checklist.md](docs/production-checklist.md). The reasons behind the main choices are in [docs/decisions](docs/decisions).
 
 ## .NET or Python?
 

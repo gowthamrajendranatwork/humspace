@@ -47,6 +47,7 @@ services:
       Analysis__BaseUrl: http://analysis:8080
       Analysis__DevToken: ${SERVICE_DEV_TOKEN:?copy .env.example to .env}
       Authentication__DevSignIn: "true" # Signs you in without a password. Works only in Development.
+      Owner__Emails: dev@example.com # Who you are after a local sign-in. To be someone else: /auth/login?user=asha
       Authentication__Schemes__Bearer__ValidIssuer: local-dev
       Authentication__Schemes__Bearer__ValidAudiences__0: api
       Authentication__Schemes__Bearer__SigningKeys__0__Issuer: local-dev

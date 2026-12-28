@@ -54,6 +54,12 @@ wait_until_ready()
 if version := os.environ.get("EXPECTED_VERSION"):
     expect("the expected version answers", call("GET", "/version", token=None)[1], {"version": version})
 
+expect("the game opens without sign-in", call("GET", "/", token=None)[0], 200)
+expect("hosting needs sign-in", call("GET", "/api/rooms", token=None)[0], 401)
+expect("a new account may not host yet", call("GET", "/api/account")[1]["canHost"], False)
+expect("so it cannot open a room", call("POST", "/api/rooms")[0], 403)
+expect("a wrong room code finds nothing", call("GET", "/api/rooms/AAAA", token=None)[0], 404)  # Real codes have no vowels.
+
 expect("notes are closed without sign-in", call("GET", "/api/notes", token=None)[0], 401)
 
 status, note = call("POST", "/api/notes", {"title": "End-to-end", "body": "One fish. Two fish."})
