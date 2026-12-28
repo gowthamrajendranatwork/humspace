@@ -6,8 +6,14 @@ import { useRoomChange } from "@/lib/use-room-change"
 /** The host can always move the game on. The big screen says so, because the host is also playing. */
 export function HostControls({ room, game, turn, act }: { room: Room; game: Game; turn: Turn; act: (move: Move) => void }) {
   const change = useRoomChange(room.code, (settings: GameSettings) => api.changeGame(room.code, settings))
-  const undo = useRoomChange(room.code, (input: SendMove) => api.move(room.code, input))
+  const send = useRoomChange(room.code, (input: SendMove) => api.move(room.code, input))
   const end = useRoomChange(room.code, () => api.endGame(room.code))
+  // In rapid fire, only the point goes: the clock has moved on, so there is nothing to play again.
+  const wrong = turn.lastGuessedId
+    ? { turnId: turn.id, movieId: turn.lastGuessedId }
+    : game.last?.canUndo
+      ? { turnId: game.last.turnId, movieId: game.last.manyMovies ? game.last.movies.findLast((m) => m.guessed)?.id : undefined }
+      : null
   const started = turn.stage === "acting" || turn.stage === "paused" || turn.stage === "claimed"
 
   return (
@@ -27,12 +33,12 @@ export function HostControls({ room, game, turn, act }: { room: Room; game: Game
             Resume
           </Button>
         )}
-        <Button variant="outline" onClick={() => act("skip")}>
+        <Button variant="outline" onClick={() => send.mutate({ move: "skip", turnId: turn.id })}>
           Skip this turn
         </Button>
-        {game.last?.canUndo && (
-          <Button variant="outline" onClick={() => undo.mutate({ move: "undo", turnId: game.last!.turnId })}>
-            Undo last result
+        {wrong && (
+          <Button variant="outline" onClick={() => send.mutate({ move: "undo", ...wrong })}>
+            {wrong.movieId ? "Take back last point" : "Undo last result"}
           </Button>
         )}
         <Button variant="outline" onClick={() => change.mutate({ timersOff: !game.timersOff, turnsPerTeam: game.turnsPerTeam })}>

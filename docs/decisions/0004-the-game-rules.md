@@ -8,6 +8,9 @@
 - **One lock per room, not a rule per table.** Every move touches several rows: the movie, the turn, the next turn, the score. Taking turns on one row is easier to trust than separate conditions on each. One room makes a few changes a minute, so nobody waits.
 - **The score is added up, not stored.** It cannot disagree with the results.
 - **A guessed title stays off the TV until the next actor starts.** Until then the host can undo a mistake, and a replay with a known title is no game.
+- **Rapid fire is one turn with many movies.** A decided movie brings the next one in the same request, so no phone has to ask for it. The host takes back a single point there, not the turn, because the clock has moved on. The buttons on the phones wait 1.5 seconds after a new movie, so a second tap does not score it.
+- **A queue must not give hints.** The guessers may have queued the same movie that is being acted. It stays in their list until it is decided, and adding it is not refused, or the app would confirm a guess. Before a game, players see only what they added themselves, because they can still change team.
+- **A typed movie is a row in the same table, marked as not on the list.** Everything else then works the same, and the row counts how many rooms wanted it. The owner can pick good ones later.
 - **Games stay when a room is deleted.** They lose the link to the room and the players, so no names are left. They show what a host used, and how hard each movie is.
 - **The movie list is a file in the code.** A change is reviewed, released and rolled back like any other. When the owner can edit it on a page, it moves to the database only.
 

@@ -6,6 +6,7 @@ import { useNavigate, useParams } from "react-router"
 import { BreakButton } from "@/components/break-button"
 import { FinalScore } from "@/components/final-score"
 import { JoinForm } from "@/components/join-form"
+import { MovieQueue } from "@/components/movie-queue"
 import { PhoneGame } from "@/components/phone-game"
 import { RoomGone } from "@/components/room-gone"
 import { Reconnecting, RoomLoading } from "@/components/room-loading"
@@ -59,6 +60,7 @@ export function Component() {
       )}
 
       {room.isHost && !playing && <StartGame room={room} />}
+      {me && <MovieQueue room={room} me={me} />}
       {room.isHost && !playing && <BigScreen room={room} />}
 
       <section className="space-y-4">

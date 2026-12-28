@@ -7,7 +7,7 @@ import { teamIds, teams } from "@/lib/teams"
 import { useRoomChange } from "@/lib/use-room-change"
 
 export function StartGame({ room }: { room: Room }) {
-  const [chosen, setChosen] = useState(room.game?.rounds ?? [1, 2])
+  const [chosen, setChosen] = useState(room.game?.rounds ?? [1, 2, 3])
   const [timersOff, setTimersOff] = useState(room.game?.timersOff ?? false)
   const start = useRoomChange(room.code, (game: NewGame) => api.startGame(room.code, game))
   const empty = teamIds.find((team) => !room.players.some((p) => p.team === team))

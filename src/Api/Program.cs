@@ -4,6 +4,7 @@ using Api.Accounts;
 using Api.Analysis;
 using Api.Data;
 using Api.Games;
+using Api.Movies;
 using Api.Notes;
 using Api.Platform;
 using Api.Rooms;
@@ -62,6 +63,7 @@ app.MapSignIn();
 app.MapAccounts();
 app.MapRooms();
 app.MapGames();
+app.MapMovies();
 app.MapNotes();
 app.MapWeb();
 

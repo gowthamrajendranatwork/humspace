@@ -67,6 +67,7 @@ function CurrentTurn({ turn, players, receivedAt }: { turn: Turn; players: Playe
         </p>
       )}
       <p className={cn("font-display leading-tight font-bold text-balance", started && clock.left !== null ? "text-[max(1.5rem,7vmin)]" : "text-[max(2.5rem,12vmin)]")}>{text}</p>
+      {started && turn.manyMovies && <p className="text-[max(1.5rem,6vmin)] font-bold text-marigold">{turn.guessed} guessed so far</p>}
       {clock.bonus && turn.stage === "acting" && <p className="text-[max(1rem,3.6vmin)] text-marigold">2 points in the first minute</p>}
     </>
   )

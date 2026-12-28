@@ -12,8 +12,13 @@ public class Movie
 
     /// <summary>The same title in English letters, for searching.</summary>
     public string Letters { get; init; } = "";
-    public int Year { get; init; }
+    public int Year { get; init; } // 0 when a player typed it.
 
-    /// <summary>False for a movie that was taken off the list. The row stays, because old games point to it.</summary>
+    /// <summary>
+    /// False for a movie that players typed in, or that was taken off the list. The row stays, because games point to it.
+    /// </summary>
     public bool Listed { get; set; }
+
+    /// <summary>How often players typed this title. The owner can later pick good ones for the main list.</summary>
+    public int TimesTyped { get; init; }
 }

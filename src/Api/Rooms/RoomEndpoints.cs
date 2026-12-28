@@ -144,6 +144,15 @@ public static class RoomEndpoints
                     db.Players.Add(player);
                 }
 
+                if (switches)
+                {
+                    // What they queued moves with them, or they would later guess their own movies.
+                    await db.QueuedMovies
+                        .Where(q => q.RoomId == room.Id && q.PlayerId == player.Id && db.QueuedMovies.Any(o => o.RoomId == room.Id && o.Team == team && o.MovieId == q.MovieId))
+                        .ExecuteDeleteAsync(ct);
+                    await db.QueuedMovies.Where(q => q.RoomId == room.Id && q.PlayerId == player.Id).ExecuteUpdateAsync(q => q.SetProperty(x => x.Team, team), ct);
+                }
+
                 player.Acts = Math.Max(player.Acts, acts);
                 player.OnBreak = false;
             }

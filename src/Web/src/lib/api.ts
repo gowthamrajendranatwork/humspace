@@ -22,6 +22,12 @@ export type Turn = {
   /** Only for a phone that may see it. */
   title: string | null
   canSwap: boolean
+  /** Rapid fire: the actor gets one movie after another. */
+  manyMovies: boolean
+  passesLeft: number
+  /** Movies guessed so far in this turn. */
+  guessed: number
+  lastGuessedId: string | null
 }
 export type LastTurn = {
   turnId: string
@@ -32,7 +38,13 @@ export type LastTurn = {
   points: number
   title: string | null
   canUndo: boolean
+  manyMovies: boolean
+  /** Only for a turn with many movies. */
+  movies: { id: string; title: string; guessed: boolean }[]
 }
+/** A movie that your team keeps for the other team. */
+export type Queued = { id: string; title: string; mine: boolean }
+export type Movie = { id: string; title: string; letters: string; year: number }
 export type Game = {
   id: string
   ended: boolean
@@ -56,6 +68,8 @@ export type RoomView = {
   /** Only for the host. Null means no limit. */
   gamesLeft: number | null
   game: Game | null
+  /** Your own movies, and during a game your whole team's. */
+  queue: Queued[]
 }
 /** With the moment it arrived on this device, so a clock can run on from there. A phone whose own clock is wrong still counts right. */
 export type Room = RoomView & { receivedAt: number }
@@ -94,7 +108,8 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
 
 async function callRoom(path: string, method?: string, body?: unknown): Promise<Room | undefined> {
   const room = await call<RoomView | undefined>(path, method, body)
-  return room && { ...room, receivedAt: Date.now() }
+  // While a release rolls out, the version before may answer this page. It knows no queue yet.
+  return room && { ...room, queue: room.queue ?? [], receivedAt: Date.now() }
 }
 
 /** For the calls that always return the room. Only asking for news can return nothing. */
@@ -112,6 +127,8 @@ export const api = {
   changeGame: (code: string, settings: GameSettings) => changeRoom(`/api/rooms/${code}/game`, "PUT", settings),
   endGame: (code: string) => changeRoom(`/api/rooms/${code}/game`, "DELETE"),
   move: (code: string, { turnId, ...move }: SendMove) => changeRoom(`/api/rooms/${code}/game/turns/${turnId}`, "POST", move),
+  queueMovie: (code: string, movie: { movieId: string } | { title: string }) => changeRoom(`/api/rooms/${code}/queue`, "POST", movie),
+  unqueueMovie: (code: string, id: string) => changeRoom(`/api/rooms/${code}/queue/${id}`, "DELETE"),
   changeHost: ({ id, kind, disabled }: Host) => call<Host>(`/api/owner/hosts/${id}`, "PUT", { kind, disabled }),
   createCode: (code: NewCode) => call<{ code: string; details: Code }>("/api/owner/codes", "POST", code),
   endCode: (id: string) => call<void>(`/api/owner/codes/${id}`, "DELETE"),
@@ -119,6 +136,7 @@ export const api = {
 
 export const sessionQuery = queryOptions({ queryKey: ["session"], queryFn: () => call<Session>("/auth/session"), staleTime: Infinity })
 export const accountQuery = queryOptions({ queryKey: ["account"], queryFn: () => call<Account>("/api/account") })
+export const moviesQuery = queryOptions({ queryKey: ["movies"], queryFn: () => call<Movie[]>("/api/movies"), staleTime: Infinity })
 export const openRoomsQuery = queryOptions({ queryKey: ["rooms"], queryFn: () => call<OpenRoom[]>("/api/rooms") })
 export const hostsQuery = queryOptions({ queryKey: ["owner", "hosts"], queryFn: () => call<Host[]>("/api/owner/hosts") })
 export const codesQuery = queryOptions({ queryKey: ["owner", "codes"], queryFn: () => call<Code[]>("/api/owner/codes") })

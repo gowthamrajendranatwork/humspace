@@ -18,6 +18,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Room> Rooms => Set<Room>();
     public DbSet<Player> Players => Set<Player>();
     public DbSet<Movie> Movies => Set<Movie>();
+    public DbSet<QueuedMovie> QueuedMovies => Set<QueuedMovie>();
     public DbSet<Game> Games => Set<Game>();
     public DbSet<Turn> Turns => Set<Turn>();
     public DbSet<TurnMovie> TurnMovies => Set<TurnMovie>();
@@ -115,7 +116,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(m => m.Letters).HasColumnName("letters").HasMaxLength(Movie.MaxTitle);
             e.Property(m => m.Year).HasColumnName("year");
             e.Property(m => m.Listed).HasColumnName("listed");
+            e.Property(m => m.TimesTyped).HasColumnName("times_typed");
             e.HasIndex(m => new { m.Title, m.Year }).IsUnique();
+        });
+
+        modelBuilder.Entity<QueuedMovie>(e =>
+        {
+            e.ToTable("queued_movies");
+            e.Property(q => q.Id).HasColumnName("id");
+            e.Property(q => q.RoomId).HasColumnName("room_id");
+            e.Property(q => q.Team).HasColumnName("team").HasMaxLength(10).HasConversion<string>();
+            e.Property(q => q.PlayerId).HasColumnName("player_id");
+            e.Property(q => q.MovieId).HasColumnName("movie_id");
+            e.HasOne<Room>().WithMany().HasForeignKey(q => q.RoomId);
+            e.HasOne<Player>().WithMany().HasForeignKey(q => q.PlayerId);
+            e.HasOne<Movie>().WithMany().HasForeignKey(q => q.MovieId);
+            e.HasIndex(q => new { q.RoomId, q.Team, q.MovieId }).IsUnique();
         });
 
         // Games outlive their room: without the room and the players they hold no names, and they show what a host used.
@@ -169,6 +185,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(m => m.MovieId).HasColumnName("movie_id");
             e.Property(m => m.Title).HasColumnName("title").HasMaxLength(Movie.MaxTitle);
             e.Property(m => m.DealtAt).HasColumnName("dealt_at");
+            e.Property(m => m.FromMs).HasColumnName("from_ms");
             e.Property(m => m.Result).HasColumnName("result").HasMaxLength(20).HasConversion<string>();
             e.Property(m => m.DecidedBy).HasColumnName("decided_by").HasMaxLength(20).HasConversion<string>();
             e.Property(m => m.Points).HasColumnName("points");
