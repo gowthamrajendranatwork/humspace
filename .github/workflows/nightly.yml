@@ -1,0 +1,17 @@
+# New vulnerabilities are found in old code. This runs every gate daily, even when nothing changed.
+# GitHub emails you when it fails.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read

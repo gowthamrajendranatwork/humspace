@@ -1,0 +1,74 @@
+# docker compose up --build    then open http://localhost:8080
+name: app
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-api: &api
+  <<: *hardened
+  image: app-api:${TAG:-dev}
+  build: { context: ., dockerfile: src/Api/Dockerfile }
+
+services:
+  db:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?copy .env.example to .env}
+    volumes:
+      - db:/var/lib/postgresql
+      - ./db/init-local.sh:/docker-entrypoint-initdb.d/init-local.sh:ro
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck:
+      # TCP, because the socket already answers while the first-start scripts are still running.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "app"]
+      interval: 2s
+      retries: 30
+
+  migrate:
+    <<: *api
+    command: ["migrate"]
+    environment:
+      ConnectionStrings__Db: Host=db;Database=app;Username=postgres;Password=${POSTGRES_PASSWORD}
+      Database__AppRole: app_api
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *api
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      APP_VERSION: ${TAG:-dev}
+      ConnectionStrings__Db: Host=db;Database=app;Username=app_api;Password=${API_DB_PASSWORD}
+      Analysis__BaseUrl: http://analysis:8080
+      Analysis__DevToken: ${SERVICE_DEV_TOKEN:?copy .env.example to .env}
+      Authentication__DevSignIn: "true" # Signs you in without a password. Works only in Development.
+      Authentication__Schemes__Bearer__ValidIssuer: local-dev
+      Authentication__Schemes__Bearer__ValidAudiences__0: api
+      Authentication__Schemes__Bearer__SigningKeys__0__Issuer: local-dev
+      Authentication__Schemes__Bearer__SigningKeys__0__Value: ${JWT_SIGNING_KEY:?copy .env.example to .env}
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      analysis: { condition: service_healthy }
+
+  # No published port: only the API can reach it, as in Azure.
+  analysis:
+    <<: *hardened
+    image: app-analysis:${TAG:-dev}
+    build: services/analysis
+    environment:
+      APP_ENV: development
+      APP_VERSION: ${TAG:-dev}
+      DEV_TOKEN: ${SERVICE_DEV_TOKEN:?copy .env.example to .env}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health/live', timeout=2)"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  db:

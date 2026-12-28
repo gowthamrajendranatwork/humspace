@@ -1,0 +1,168 @@
+# Every merge to main goes to staging. Production follows once someone approves it, or by itself if the
+# production-approval environment has no required reviewers. See docs/setup.md.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  ZAP: zaproxy/zap-stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+
+jobs:
+  # Runs again on main, so a change that skipped the pull request is still checked.
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  build:
+    needs: ci
+    if: vars.DEPLOY_STAGING == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: { name: staging, deployment: false }
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      version: ${{ steps.push.outputs.version }}
+      api: ${{ steps.push.outputs.api }}
+      analysis: ${{ steps.push.outputs.analysis }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Build once. Staging and production run these exact images
+        run: |
+          docker build --pull -f src/Api/Dockerfile -t api .
+          docker build --pull -t analysis services/analysis
+      - name: Scan, and list what is inside
+        run: |
+          mkdir sbom
+          for image in api analysis; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$TRIVY" image \
+              --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --scanners vuln "$image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$TRIVY" image \
+              --quiet --format cyclonedx "$image" > "sbom/$image.cdx.json"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: sbom, path: sbom, retention-days: 90 }
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - id: push
+        env:
+          REGISTRY: ${{ vars.REGISTRY }}
+        run: |
+          version=v${GITHUB_SHA::8}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          az acr login --name "$REGISTRY"
+          for image in api analysis; do
+            target=$REGISTRY.azurecr.io/$image
+            docker tag "$image" "$target:$version"
+            docker push "$target:$version"
+            digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$target:$version" | grep -F "$target@")
+            echo "$image=$digest" >> "$GITHUB_OUTPUT"
+          done
+
+  staging:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # One release at a time in each environment, and never stop one halfway. A release that waits for approval
+    # must not hold up the next merge, so this is set per environment and not for the whole workflow.
+    concurrency: { group: release-staging, cancel-in-progress: false }
+    environment: { name: staging, url: "${{ steps.release.outputs.url }}" }
+    outputs:
+      url: ${{ steps.release.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 } # The release compares versions.
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - id: release
+        run: scripts/release.sh
+        env:
+          ENVIRONMENT: staging
+          WATCH_SECONDS: 0 # Nobody uses staging, so there is nothing to watch.
+          VERSION: ${{ needs.build.outputs.version }}
+          API_IMAGE: ${{ needs.build.outputs.api }}
+          ANALYSIS_IMAGE: ${{ needs.build.outputs.analysis }}
+          PREFIX: ${{ vars.PREFIX }}
+          RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
+          REGISTRY_SERVER: ${{ vars.REGISTRY }}.azurecr.io
+          AUTH_CLIENT_ID: ${{ vars.AUTH_CLIENT_ID }}
+      # GitHub's proof of identity lasts only minutes, so sign in again before asking for a new kind of token.
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: End-to-end tests
+        env:
+          BASE_URL: ${{ steps.release.outputs.url }}
+          EXPECTED_VERSION: ${{ needs.build.outputs.version }}
+          AUTH_CLIENT_ID: ${{ vars.AUTH_CLIENT_ID }}
+        run: |
+          TOKEN=$(az account get-access-token --scope "api://$AUTH_CLIENT_ID/.default" --query accessToken -o tsv) \
+            python3 tests/e2e/journeys.py
+      - name: Attack surface scan of the running app
+        env:
+          URL: ${{ steps.release.outputs.url }}
+        run: docker run --rm "$ZAP" zap-baseline.py -t "$URL" -I
+
+  # Its own environment, so that a rollback, which uses "production", never waits for approval.
+  approve:
+    name: approve ${{ needs.build.outputs.version }}
+    needs: [build, staging]
+    if: vars.DEPLOY_PRODUCTION == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: { group: production-approval, cancel-in-progress: true } # A newer release replaces one that still waits.
+    environment: { name: production-approval, url: "${{ needs.staging.outputs.url }}" }
+    permissions: {}
+    steps:
+      - run: echo "Approved for production"
+
+  production:
+    needs: [build, staging, approve]
+    if: vars.DEPLOY_PRODUCTION == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    concurrency: { group: release-production, cancel-in-progress: false }
+    environment: { name: production, url: "${{ steps.release.outputs.url }}" }
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 } # The release compares versions.
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - id: release
+        run: scripts/release.sh
+        env:
+          ENVIRONMENT: production
+          WATCH_SECONDS: 600 # 10% of users for 10 minutes, then everyone.
+          VERSION: ${{ needs.build.outputs.version }}
+          API_IMAGE: ${{ needs.build.outputs.api }}
+          ANALYSIS_IMAGE: ${{ needs.build.outputs.analysis }}
+          PREFIX: ${{ vars.PREFIX }}
+          RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
+          REGISTRY_SERVER: ${{ vars.REGISTRY }}.azurecr.io
+          AUTH_CLIENT_ID: ${{ vars.AUTH_CLIENT_ID }}

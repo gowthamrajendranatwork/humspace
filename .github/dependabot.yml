@@ -1,0 +1,33 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # Lets others find a poisoned release first. Security fixes are not delayed.
+    groups: { dotnet: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore:
+      - { dependency-name: "Microsoft.AspNetCore.*", update-types: ["version-update:semver-major"] }
+      - { dependency-name: "Microsoft.EntityFrameworkCore*", update-types: ["version-update:semver-major"] }
+      - { dependency-name: "Npgsql*", update-types: ["version-update:semver-major"] }
+  - package-ecosystem: npm
+    directory: /src/Web
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups: { web: { patterns: ["*"], update-types: [minor, patch] } }
+  - package-ecosystem: uv
+    directory: /services/analysis
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups: { python: { patterns: ["*"], update-types: [minor, patch] } }
+  - package-ecosystem: docker
+    directories: [/src/Api, /services/analysis]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    ignore: # Stay on the long-term versions. Moving to the next one is a decision, not an update.
+      - { dependency-name: "dotnet/*", update-types: ["version-update:semver-major"] }
+      - { dependency-name: "node", update-types: ["version-update:semver-major"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups: { actions: { patterns: ["*"] } }

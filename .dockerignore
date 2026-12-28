@@ -1,0 +1,11 @@
+**
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!.editorconfig
+!src
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/coverage

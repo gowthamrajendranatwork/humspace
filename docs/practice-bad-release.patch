@@ -1,0 +1,38 @@
+diff --git a/infra/apps.bicep b/infra/apps.bicep
+index 2b528fc..d2aca95 100644
+--- a/infra/apps.bicep
++++ b/infra/apps.bicep
+@@ -127,6 +127,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
+           probes: probes
+           env: [
+             { name: 'APP_VERSION', value: version }
++            { name: 'PracticeFailure', value: string(environmentName == 'production') }
+             { name: 'AZURE_CLIENT_ID', value: apiIdentity.properties.clientId }
+             { name: 'AZURE_TOKEN_CREDENTIALS', value: 'ManagedIdentityCredential' }
+             { name: 'Database__UseEntraId', value: 'true' }
+diff --git a/src/Api/Program.cs b/src/Api/Program.cs
+index 3407721..3cd7a32 100644
+--- a/src/Api/Program.cs
++++ b/src/Api/Program.cs
+@@ -49,6 +49,21 @@ app.UseExceptionHandler();
+ app.UseStatusCodePages();
+ app.UseSecurity();
+ 
++// PRACTICE ONLY: breaks this version two minutes after it starts. Revert this commit afterwards.
++var breaksAt = DateTimeOffset.UtcNow.AddMinutes(2);
++var practice = app.Configuration.GetValue<bool>("PracticeFailure");
++app.Use((http, next) =>
++{
++    // Stay "live", or Azure would restart the container and the failure would come and go.
++    if (!practice || DateTimeOffset.UtcNow < breaksAt || http.Request.Path == "/health/live")
++    {
++        return next(http);
++    }
++
++    http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
++    return Task.CompletedTask;
++});
++
+ app.MapPlatformEndpoints();
+ app.MapSignIn();
+ app.MapNotes();

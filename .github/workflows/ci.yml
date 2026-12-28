@@ -1,0 +1,167 @@
+# The quality gates. A pull request cannot merge, and a release cannot start, unless every job here passes.
+name: ci
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Pinned by digest, because a scanner that can be swapped is a way in.
+  GITLEAKS: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  dotnet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { global-json-file: global.json }
+      - name: Restore, and stop on any known vulnerability
+        run: dotnet restore --locked-mode
+      - run: dotnet format --no-restore --verify-no-changes
+      - run: dotnet build --no-restore -c Release
+      - name: Unit tests, then integration tests on a real PostgreSQL
+        run: dotnet test --solution App.slnx --no-build -c Release --coverage --coverage-output-format cobertura --results-directory TestResults
+      - name: Coverage must stay at 80% or more
+        run: python3 scripts/check-coverage.py 80 TestResults
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults: { run: { working-directory: src/Web } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Stop on any known vulnerability
+        run: npm audit
+
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults: { run: { working-directory: services/analysis } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { enable-cache: false }
+      - run: uv sync --locked
+      - run: uv run ruff format --check
+      - run: uv run ruff check
+      - run: uv run mypy app tests
+      - run: uv run pytest --cov=app --cov-fail-under=80
+      - name: Stop on any known vulnerability
+        run: uv run pip-audit
+
+  release-scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { enable-cache: false }
+      - run: shellcheck -x scripts/*.sh
+      - name: Prove that bad releases roll back
+        run: uv run --no-project --with pytest==9.2.0 --with jmespath==1.1.0 pytest -q scripts/tests
+      - name: Check the Azure templates
+        run: |
+          for file in infra/*.bicep; do
+            echo "$file"
+            az bicep build --file "$file" --stdout >/dev/null
+          done
+
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { enable-cache: false }
+      - name: Secrets, in every commit
+        run: docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS" git /repo --config /repo/.gitleaks.toml --redact --no-banner
+      - name: Insecure code patterns
+        # The rules are pinned too. Move SEMGREP_RULES forward now and then to get new ones.
+        env: { SEMGREP_RULES: bcee624f7732fd29d7fea9a3256a4aa9d3a9bbe3 }
+        run: |
+          git init -q /tmp/rules
+          git -C /tmp/rules fetch -q --depth 1 https://github.com/semgrep/semgrep-rules "$SEMGREP_RULES"
+          git -C /tmp/rules checkout -q FETCH_HEAD
+          configs=()
+          for rules in csharp python/lang/security python/jwt python/cryptography python/requests javascript/browser typescript/react/security typescript/lang dockerfile yaml/github-actions; do
+            configs+=(--config "/tmp/rules/$rules")
+          done
+          uvx semgrep==1.190.0 scan --error --metrics=off --disable-version-check --quiet "${configs[@]}"
+      - name: Insecure infrastructure and containers
+        run: |
+          mkdir -p /tmp/arm
+          for file in infra/platform.bicep infra/apps.bicep infra/migrate.bicep infra/registry.bicep; do
+            az bicep build --file "$file" --outfile "/tmp/arm/$(basename "$file" .bicep).json"
+          done
+          docker run --rm -v "$PWD:/repo:ro" -v /tmp/arm:/arm:ro -w /repo "$TRIVY" config --exit-code 1 --severity HIGH,CRITICAL --skip-dirs services/analysis/.venv /repo
+          docker run --rm -v "$PWD:/repo:ro" -v /tmp/arm:/arm:ro -w /repo "$TRIVY" config --exit-code 1 --severity HIGH,CRITICAL /arm
+      - name: Insecure workflows
+        run: uvx zizmor==1.33.1 --offline --min-severity medium .github
+
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 } # This version and the one before it.
+      - run: cp .env.example .env
+      - run: docker compose build
+      - name: Known vulnerabilities with a fix available
+        run: |
+          for image in app-api:dev app-analysis:dev; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$TRIVY" image \
+              --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --scanners vuln "$image"
+          done
+      - run: docker compose up -d --no-build
+      - name: End-to-end tests
+        run: TOKEN=$(scripts/dev-token.py ci) BASE_URL=http://localhost:8080 EXPECTED_VERSION=dev python3 tests/e2e/journeys.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Browser and accessibility tests
+        working-directory: src/Web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          npm run test:browser
+      - name: The previous version must work with the new database
+        run: scripts/test-previous-version.sh
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: browser-traces, path: src/Web/test-results, if-no-files-found: ignore, retention-days: 7 }
+      - if: failure()
+        run: docker compose logs --tail 200
+
+  # The one check that the main branch requires. Add new jobs to "needs" and they become binding too.
+  gate:
+    if: always()
+    needs: [dotnet, web, python, release-scripts, security, containers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every gate must have passed
+        env: { RESULTS: "${{ join(needs.*.result, ' ') }}" }
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [[ $result == success ]] || exit 1; done

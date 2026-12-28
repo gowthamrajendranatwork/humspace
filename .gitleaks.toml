@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+# The one key that is public on purpose. It signs tokens only on a developer's own computer.
+[[allowlists]]
+description = "Local signing key in .env.example"
+condition = "AND"
+paths = ['''^\.env\.example$''']
+regexes = ['''bG9jYWwtZGV2ZWxvcG1lbnQtc2lnbmluZy1rZXktMzJieXRlcw==''']

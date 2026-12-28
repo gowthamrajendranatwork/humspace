@@ -1,0 +1,45 @@
+# Go to Actions, rollback, "Run workflow". Leave the version empty to return to the one before.
+# During a release this stops the trial and keeps everyone on the version they had.
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [production, staging]
+        default: production
+      version:
+        description: "Version such as v1a2b3c4d. Empty means the previous one."
+        type: string
+
+run-name: rollback ${{ inputs.environment }} to ${{ inputs.version || 'the previous version' }}
+
+permissions:
+  contents: read
+
+# Its own group, so it never waits behind a running release.
+concurrency:
+  group: rollback-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - run: scripts/rollback.sh
+        env:
+          RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
+          VERSION: ${{ inputs.version }}
