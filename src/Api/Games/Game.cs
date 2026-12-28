@@ -7,9 +7,14 @@ namespace Api.Games;
 /// </summary>
 /// <param name="Seconds">Time for one turn. Without it, the turn lasts until someone ends it.</param>
 /// <param name="BonusSeconds">A guess before this many seconds earns one point more.</param>
-public record Round(int Number, int? Seconds, int BonusSeconds)
+/// <param name="ManyMovies">The same actor gets the next movie at once, until the time is up.</param>
+/// <param name="Passes">How many of those movies the actor may give up on.</param>
+public record Round(int Number, int? Seconds, int BonusSeconds, bool ManyMovies = false, int Passes = 0)
 {
-    public static readonly IReadOnlyList<Round> All = [new(1, null, 0), new(2, 120, 60)];
+    /// <summary>What an actor gets in a round with many movies when the timers are off.</summary>
+    public const int MoviesWithoutTimer = 3;
+
+    public static readonly IReadOnlyList<Round> All = [new(1, null, 0), new(2, 120, 60), new(3, 120, 0, true, 2)];
 
     public static Round Get(int number) => All.Single(r => r.Number == number);
 }
@@ -107,6 +112,9 @@ public class TurnMovie
     public Guid MovieId { get; init; }
     public string Title { get; init; } = "";
     public DateTimeOffset DealtAt { get; init; }
+
+    /// <summary>The clock of the turn when this movie came. More than zero only for the later movies of one turn.</summary>
+    public int FromMs { get; init; }
     public Result? Result { get; set; }
     public Decider? DecidedBy { get; set; }
     public int Points { get; set; }

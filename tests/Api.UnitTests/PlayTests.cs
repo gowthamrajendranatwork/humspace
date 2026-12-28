@@ -282,11 +282,11 @@ public class PlayTests
         Wait(100);
         var (first, second) = (Actor.Player!, Teammate.Player!);
         first.OnBreak = true;
-        play.PeopleChanged();
+        play.PeopleChanged(now);
         Assert.Equal((second.Id, Stage.Ready, 0), (play.Turn!.ActorId, See(Tv).Turn!.Stage, See(Tv).Turn!.UsedMs));
 
         second.LeftAt = now;
-        play.PeopleChanged();
+        play.PeopleChanged(now);
         Assert.Null(play.Turn.ActorId);
         Do(Move.Skip, Host);
         Assert.Equal(Team.Blue, play.Turn!.Team);
@@ -367,5 +367,149 @@ public class PlayTests
         Assert.True(list.Count >= 150);
         Assert.Equal(list.Count, list.Distinct().Count());
         Assert.All(list, m => Assert.True(m.Title.Length is > 0 and <= Movie.MaxTitle && m.Letters.Length > 0 && m.Year is > 1930 and < 2030, m.Title));
+    }
+
+    /// <summary>What RoomState does after each change: the next movie of the same turn comes at once.</summary>
+    private void DealNext()
+    {
+        if (play.WantsNextMovie)
+        {
+            play.Deal(new Movie { Id = Guid.NewGuid(), Title = "Film" }, now);
+        }
+    }
+
+    private void Rapid(Move move, Sender sender, Guid? movie = null)
+    {
+        Assert.True(Do(move, sender, movie: movie));
+        DealNext();
+    }
+
+    [Fact]
+    public void Rapid_fire_gives_one_movie_after_another_until_the_time_is_up()
+    {
+        StartGame(3);
+        Act();
+        var first = play.Movie!.Id;
+        Wait(20);
+        Rapid(Move.GotIt, Rival);
+        Rapid(Move.GotIt, Rival, first); // A second referee taps for the same movie.
+        Assert.Equal((Stage.Acting, 1, 20000), (See(Tv).Turn!.Stage, play.Score(Team.Red), See(Tv).Turn!.UsedMs));
+
+        Wait(30);
+        Rapid(Move.GotIt, Rival);
+        Assert.Equal((2, 30000), (See(Tv).Turn!.Guessed, play.Movies[1].TookMs));
+
+        Wait(69);
+        Assert.NotNull(play.Turn!.StartedAt);
+        Wait(2);
+        Assert.Equal((Team.Blue, 2, Result.TimeUp), (play.Turn!.Team, play.Score(Team.Red), play.Movies[2].Result));
+        Assert.Equal((2, 3), (See(Tv).Last!.Points, See(Tv).Last!.Movies.Count));
+    }
+
+    [Fact]
+    public void Rapid_fire_allows_two_passes()
+    {
+        StartGame(3);
+        Act();
+        foreach (var left in new[] { 1, 0, 0 })
+        {
+            Rapid(Move.Skip, Actor);
+            Assert.Equal(left, See(Tv).Turn!.PassesLeft);
+        }
+
+        Assert.Equal((3, 0), (play.Movies.Count, play.Score(Team.Red)));
+        Do(Move.Skip, Host); // The host still ends the whole turn.
+        Assert.Equal(Team.Blue, play.Turn!.Team);
+    }
+
+    [Fact]
+    public void A_host_who_acts_can_pass_on_a_movie_or_end_the_turn()
+    {
+        StartGame(3);
+        Act();
+        var both = Actor with { IsHost = true };
+        Rapid(Move.Skip, both);
+        Assert.Single(play.Turns);
+        Assert.True(play.TryMove(Move.Skip, both, play.Turn!.Id, null, null, now));
+        Assert.Equal(2, play.Turns.Count);
+    }
+
+    [Fact]
+    public void In_rapid_fire_the_clock_waits_for_an_objection_and_then_runs_on()
+    {
+        StartGame(3);
+        Act();
+        Wait(50);
+        Rapid(Move.TheyGotIt, Actor);
+        Wait(4);
+        Rapid(Move.GotIt, Rival); // A referee agrees early.
+        Assert.Equal((Stage.Acting, 50000), (See(Tv).Turn!.Stage, See(Tv).Turn!.UsedMs));
+
+        Rapid(Move.TheyGotIt, Actor);
+        Wait(13); // Three seconds late: they are not taken from the actor.
+        DealNext();
+        Assert.Equal((Stage.Acting, 50000, 2), (See(Tv).Turn!.Stage, See(Tv).Turn!.UsedMs, play.Score(Team.Red)));
+    }
+
+    [Fact]
+    public void Rapid_fire_without_timers_is_three_movies()
+    {
+        play = Play.Start(new Room { Id = Guid.NewGuid() }, [3], true, Team.Red, players, now);
+        Act();
+        Rapid(Move.GotIt, Rival);
+        Rapid(Move.Skip, Actor);
+        Assert.Equal(Team.Red, play.Turn!.Team);
+        Rapid(Move.GotIt, Rival);
+        Assert.Equal((Team.Blue, 2), (play.Turn!.Team, play.Score(Team.Red)));
+        Assert.False(play.WantsNextMovie); // The next actor has to ask for theirs.
+    }
+
+    [Fact]
+    public void The_host_takes_back_one_point_in_rapid_fire_without_stopping_it()
+    {
+        StartGame(3);
+        Act();
+        Rapid(Move.GotIt, Rival);
+        var wrong = See(Tv).Turn!.LastGuessedId;
+        Rapid(Move.GotIt, Rival);
+        Assert.False(Do(Move.Undo, Rival, movie: wrong));
+        Rapid(Move.Undo, Host, wrong);
+        Rapid(Move.Undo, Host, wrong);
+        Assert.Equal((1, Stage.Acting, 2), (play.Score(Team.Red), See(Tv).Turn!.Stage, See(Tv).Turn!.PassesLeft));
+    }
+
+    [Fact]
+    public void A_rapid_fire_turn_that_changes_hands_keeps_its_points_and_its_clock()
+    {
+        StartGame(2, 3);
+        play.ChangeSettings(false, 1, now);
+        for (var i = 0; i < 2; i++)
+        {
+            Act();
+            Do(Move.Skip, Host);
+        }
+
+        Act();
+        Wait(40);
+        Rapid(Move.GotIt, Rival);
+        Assert.True(Do(Move.GiveTo, Teammate, Teammate.Player));
+        Assert.Equal((Stage.Ready, 40000, 1), (See(Tv).Turn!.Stage, See(Tv).Turn!.UsedMs, play.Score(Team.Red)));
+
+        // It has results already, so the turn before it can no longer come back.
+        Assert.False(See(Host).Last!.CanUndo);
+        play.TryMove(Move.Undo, Host, play.LastTurn!.Id, null, null, now);
+        play.ChangeSettings(false, 1, now);
+        Act();
+        Assert.Equal((Stage.Acting, 40000, 1), (See(Tv).Turn!.Stage, See(Tv).Turn!.UsedMs, play.Score(Team.Red)));
+    }
+
+    [Fact]
+    public void When_the_list_runs_out_the_turn_ends()
+    {
+        StartGame(3);
+        Act();
+        Do(Move.GotIt, Rival);
+        play.OutOfMovies(now);
+        Assert.Equal((Team.Blue, 1), (play.Turn!.Team, play.Score(Team.Red)));
     }
 }

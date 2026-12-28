@@ -48,6 +48,12 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
     /// <summary>The movie being acted, or shown to the actor.</summary>
     public TurnMovie? Movie => Turn is { } turn ? movies.LastOrDefault(m => m.TurnId == turn.Id && m.Result is null) : null;
 
+    /// <summary>
+    /// True when the actor is waiting for the next movie of the same turn. The caller deals one before it saves,
+    /// because the list is in the database.
+    /// </summary>
+    public bool WantsNextMovie => Turn is { StartedAt: not null } && Movie is null;
+
     public Turn? LastTurn => turns.LastOrDefault(t => t.FinishedAt is not null);
 
     public int Score(Team team) => turns.Where(t => t.Team == team).Sum(t => movies.Where(m => m.TurnId == t.Id).Sum(m => m.Points));
@@ -92,7 +98,11 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
 
         if (Turn!.ClaimedAt is not null)
         {
-            Finish(Result.Guessed, Decider.Actor, due);
+            Decide(Result.Guessed, Decider.Actor, due);
+            if (Turn is { StartedAt: not null } same)
+            {
+                same.RunningSince = now; // The next movie appears now, so the clock goes on from now.
+            }
         }
         else
         {
@@ -108,7 +118,7 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
     {
         if (move == Move.Undo)
         {
-            return sender.IsHost && Undo(turnId);
+            return sender.IsHost && Undo(turnId, movieId, now);
         }
 
         if (Turn is not { } turn || turn.Id != turnId)
@@ -141,7 +151,7 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
 
             // The tap names its movie, so a late one can never score the next movie by mistake.
             case Move.GotIt when Movie?.Id == movieId && turn.StartedAt is not null:
-                Finish(Result.Guessed, isRival ? Decider.Rivals : Decider.Host, now);
+                Decide(Result.Guessed, isRival ? Decider.Rivals : Decider.Host, now);
                 break;
 
             case Move.TheyGotIt when turn.RunningSince is not null && Movie?.Id == movieId:
@@ -154,6 +164,16 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
                 turn.RunningSince = now;
                 break;
 
+            // In a round with many movies, the actor passes on this one and gets another. A host who acts can still end
+            // the whole turn, by naming no movie.
+            case Move.Skip when Round.Get(turn.Round).ManyMovies && isActor && (movieId is not null || !sender.IsHost):
+                if (PassesLeft > 0 && Movie?.Id == movieId && turn is { StartedAt: not null, ClaimedAt: null })
+                {
+                    Decide(Result.Skipped, Decider.Actor, now);
+                }
+
+                break;
+
             // Before the movie is shown, only the host can drop a turn. The actor can pass it to someone.
             case Move.Skip when Movie is not null || sender.IsHost:
                 Finish(Result.Skipped, isActor ? Decider.Actor : Decider.Host, now);
@@ -161,7 +181,7 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
 
             case Move.GiveTo when to!.Id != turn.ActorId:
                 to.OnBreak = false;
-                Release(turn, to);
+                Release(turn, to, now);
                 break;
 
             case Move.Pause when turn.RunningSince is not null:
@@ -198,17 +218,24 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
             MovieId = movie.Id,
             Title = movie.Title,
             DealtAt = now,
+            FromMs = turn.UsedAt(now),
         });
     }
 
     /// <summary>Call this after someone left, took a break or came in, so the suggested actor is someone who is there.</summary>
-    public void PeopleChanged()
+    public void PeopleChanged(DateTimeOffset now)
     {
         if (Turn is { } turn && !players.Any(p => p.Id == turn.ActorId && CanAct(p, turn.Team)))
         {
-            Release(turn, Suggest(turn.Team));
+            Release(turn, Suggest(turn.Team), now);
         }
     }
+
+    /// <summary>How many movies the actor may still give up on in this turn.</summary>
+    public int PassesLeft => Turn is { } turn ? Math.Max(0, Round.Get(turn.Round).Passes - Of(turn).Count(m => m is { Result: Result.Skipped, DecidedBy: Decider.Actor })) : 0;
+
+    /// <summary>For the rare evening that uses up the whole list.</summary>
+    public void OutOfMovies(DateTimeOffset now) => FinishTurn(now);
 
     public void ChangeSettings(bool timersOff, int turnsPerTeam, DateTimeOffset now)
     {
@@ -216,9 +243,9 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
         game.TimersOff = timersOff;
 
         // Both teams keep the same number, so it cannot go below what one of them already played.
-        var played = turns.Count(t => t.Round == game.Round && (t.StartedAt is not null || t.FinishedAt is not null));
+        var played = turns.Count(t => t.Round == game.Round && (HasBegun(t) || t.FinishedAt is not null));
         game.TurnsPerTeam = Math.Clamp(turnsPerTeam, Math.Max(1, (played + 1) / 2), Room.MaxPlayers);
-        if (Turn is { StartedAt: null } turn && turns.Count(t => t.Round == game.Round) > game.TurnsPerTeam * 2)
+        if (Turn is { } turn && !HasBegun(turn) && turns.Count(t => t.Round == game.Round) > game.TurnsPerTeam * 2)
         {
             Drop(turn);
             NextTurn(now);
@@ -240,16 +267,45 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
 
     private void Finish(Result result, Decider by, DateTimeOffset now)
     {
+        Record(result, by, now);
+        FinishTurn(now);
+    }
+
+    /// <summary>Records a result for the movie. In a round with many movies, the turn goes on.</summary>
+    private void Decide(Result result, Decider by, DateTimeOffset now)
+    {
         var turn = Turn!;
-        Stop(turn, now);
-        if (Movie is { } movie)
+        Record(result, by, now);
+        if (turn.ClaimedAt is not null)
         {
-            movie.Result = result;
-            movie.DecidedBy = by;
-            movie.TookMs = turn.UsedMs;
-            movie.Points = result != Result.Guessed ? 0 : turn.Seconds is not null && turn.UsedMs < Round.Get(turn.Round).BonusSeconds * 1000 ? 2 : 1;
+            turn.ClaimedAt = null;
+            turn.RunningSince = now; // The claim had stopped the clock.
         }
 
+        var goesOn = Round.Get(turn.Round).ManyMovies && (turn.Seconds is not null || Of(turn).Count(m => m.DecidedBy is not null) < Round.MoviesWithoutTimer);
+        if (!goesOn)
+        {
+            FinishTurn(now);
+        }
+    }
+
+    private void Record(Result result, Decider by, DateTimeOffset now)
+    {
+        var turn = Turn!;
+        if (Movie is { } movie)
+        {
+            var used = turn.UsedAt(now);
+            movie.Result = result;
+            movie.DecidedBy = by;
+            movie.TookMs = used - movie.FromMs;
+            movie.Points = result != Result.Guessed ? 0 : turn.Seconds is not null && used < Round.Get(turn.Round).BonusSeconds * 1000 ? 2 : 1;
+        }
+    }
+
+    private void FinishTurn(DateTimeOffset now)
+    {
+        var turn = Turn!;
+        Stop(turn, now);
         turn.ClaimedAt = null;
         turn.FinishedAt = now;
         if (players.FirstOrDefault(p => p.Id == turn.ActorId) is { } actor && turn.StartedAt is not null)
@@ -291,10 +347,23 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
     /// Takes back the last result, as long as the next actor has not started. The turn comes back paused, with the
     /// time it had left, so the host can resume it or mark it correct.
     /// </summary>
-    private bool Undo(Guid turnId)
+    private bool Undo(Guid turnId, Guid? movieId, DateTimeOffset now)
     {
+        // With many movies in one turn, there is nothing to replay: the clock has moved on. Take back only the point.
+        if (turns.SingleOrDefault(t => t.Id == turnId) is { } rapid && Round.Get(rapid.Round).ManyMovies)
+        {
+            if (Of(rapid).SingleOrDefault(m => m.Id == movieId && m.Result == Result.Guessed) is { } taken)
+            {
+                taken.Result = Result.Skipped;
+                taken.DecidedBy = Decider.Host;
+                taken.Points = 0;
+            }
+
+            return true;
+        }
+
         // The host names the turn to undo. A second tap finds it running again and does nothing.
-        if (LastTurn is not { } last || last.Id != turnId || Turn is { StartedAt: not null })
+        if (LastTurn is not { } last || last.Id != turnId || HasBegun(Turn))
         {
             return true;
         }
@@ -326,7 +395,7 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
         }
 
         // Its actor may have left in the meantime.
-        PeopleChanged();
+        PeopleChanged(now);
         return true;
     }
 
@@ -343,7 +412,7 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
     }
 
     /// <summary>Ends what the actor saw, and lets someone else act. The next movie is a new one, because the first actor knows this one.</summary>
-    private void Release(Turn turn, Player? to)
+    private void Release(Turn turn, Player? to, DateTimeOffset now)
     {
         if (Movie is { } seen)
         {
@@ -351,11 +420,16 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
         }
 
         turn.ActorId = to?.Id;
+        turn.UsedMs = Round.Get(turn.Round).ManyMovies ? turn.UsedAt(now) : 0; // What the first actor used is gone.
         turn.StartedAt = turn.RunningSince = turn.ClaimedAt = null;
-        turn.UsedMs = 0;
         turn.Seconds = null;
         turn.Swapped = false;
     }
+
+    /// <summary>A turn that was handed over in the middle waits for its new actor, but it already has results.</summary>
+    public bool HasBegun(Turn? turn) => turn is not null && (turn.StartedAt is not null || Of(turn).Any(m => m.DecidedBy is not null));
+
+    private IEnumerable<TurnMovie> Of(Turn turn) => movies.Where(m => m.TurnId == turn.Id);
 
     private Player? Suggest(Team team)
     {

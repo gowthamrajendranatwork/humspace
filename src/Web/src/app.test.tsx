@@ -17,6 +17,7 @@ const room: RoomView = {
   isHost: false,
   gamesLeft: null,
   game: null,
+  queue: [],
 }
 const turn: Turn = {
   id: "t1",
@@ -30,6 +31,10 @@ const turn: Turn = {
   movieId: null,
   title: null,
   canSwap: false,
+  manyMovies: false,
+  passesLeft: 0,
+  guessed: 0,
+  lastGuessedId: null,
 }
 const game: Game = {
   id: "g1",
@@ -417,6 +422,7 @@ test("the host starts a game, and sees how many are left", async () => {
   expect(await screen.findByText("1 game left today")).toBeVisible()
   await user.click(screen.getByRole("checkbox", { name: /Warm-up/ }))
   await user.click(screen.getByRole("checkbox", { name: /Beat the clock/ }))
+  await user.click(screen.getByRole("checkbox", { name: /Rapid fire/ }))
   expect(screen.getByRole("button", { name: "Start the game" })).toBeDisabled()
   await user.click(screen.getByRole("checkbox", { name: /Beat the clock/ }))
   await user.click(screen.getByRole("checkbox", { name: /without timers/ }))
@@ -491,4 +497,106 @@ test("during a game, a scan of the other team's code keeps the team", async () =
   renderApp("/join/KMTR/blue", { "GET /auth/session": signedOut, [`GET ${url}`]: { body: during({}, { me: "1" }) } })
   expect(await screen.findByRole("heading", { name: "You are on the Red team" })).toBeVisible()
   expect(screen.getByRole("link", { name: "Back to the game" })).toHaveAttribute("href", "/room/KMTR")
+})
+
+const rapid = { ...acting, manyMovies: true, passesLeft: 2 } as const
+
+test("in rapid fire a new movie takes the place of the last one, and a second tap does not hit it", async () => {
+  const user = userEvent.setup()
+  const answers = [
+    during({ ...rapid, movieId: "m2", title: "கில்லி", guessed: 1 }, { version: 4, me: "1" }),
+    during({ ...rapid, movieId: "m3", title: "ரோஜா", guessed: 1, passesLeft: 0 }, { version: 5, me: "1" }),
+  ]
+  const { calls } = renderApp("/room/KMTR", {
+    "GET /auth/session": signedOut,
+    [`GET ${url}`]: { body: during({ ...rapid, title: "பாபா" }, { me: "1" }) },
+    [`POST ${moves}`]: () => ({ body: answers.shift() }),
+  })
+  await waitFor(() => expect(screen.getByRole("button", { name: "They got it!" })).toBeEnabled(), { timeout: 3000 })
+  await user.click(screen.getByRole("button", { name: "They got it!" }))
+  expect(await screen.findByRole("heading", { name: "கில்லி" })).toBeVisible()
+  expect(screen.getByText("1 guessed so far")).toBeVisible()
+  expect(screen.getByRole("button", { name: "They got it!" })).toBeDisabled()
+  await waitFor(() => expect(screen.getByRole("button", { name: /2 passes left/ })).toBeEnabled(), { timeout: 3000 })
+  await user.click(screen.getByRole("button", { name: /2 passes left/ }))
+  expect(await screen.findByRole("button", { name: /0 passes left/ })).toBeDisabled()
+  expect(sentTo(calls, "POST", moves)).toEqual([
+    { move: "theyGotIt", movieId: "m1" },
+    { move: "skip", movieId: "m2" },
+  ])
+})
+
+test.each([
+  [{ lastGuessedId: "m7" }, null, "t1", "m7"],
+  [{}, { turnId: "t0", canUndo: true, movies: [{ id: "m5", title: "பாபா", guessed: true }] }, "t0", "m5"],
+])("the host takes back one point in rapid fire", async (now, last, turnId, movieId) => {
+  const user = userEvent.setup()
+  const body = {
+    ...room,
+    isHost: true,
+    game: { ...game, turn: { ...turn, ...rapid, ...now }, last: last && { team: "blue", actor: "Ravi", result: "guessed", decidedBy: "rivals", points: 1, title: null, manyMovies: true, ...last } },
+  }
+  const path = `${url}/game/turns/${turnId}`
+  const { calls } = renderApp("/room/KMTR", { "GET /auth/session": signedIn, [`GET ${url}`]: { body }, [`POST ${path}`]: { body } })
+  await user.click(await screen.findByText("Host controls"))
+  await user.click(screen.getByRole("button", { name: "Take back last point" }))
+  expect(sentTo(calls, "POST", path)).toEqual([{ move: "undo", movieId }])
+})
+
+test("after rapid fire, the TV lists the movies", async () => {
+  const movies = [
+    { id: "1", title: "கில்லி", guessed: true },
+    { id: "2", title: "பாபா", guessed: false },
+    { id: "3", title: "ரோஜா", guessed: true },
+  ]
+  const last = { turnId: "t0", team: "red", actor: "Asha", result: "timeUp", decidedBy: "clock", points: 2, title: null, canUndo: true, manyMovies: true, movies }
+  renderApp("/tv/KMTR", { [`GET ${url}`]: { body: { ...room, game: { ...game, last } } } })
+  expect(await screen.findByText("Red got 2 movies: கில்லி, ரோஜா. Not guessed: பாபா.")).toBeVisible()
+})
+
+const movieList = [
+  { id: "a", title: "எந்திரன்", letters: "Enthiran", year: 2010 },
+  { id: "b", title: "கில்லி", letters: "Ghilli", year: 2004 },
+  { id: "c", title: "சந்திரமுகி", letters: "Chandramukhi", year: 2005 },
+]
+
+test("a player finds a movie in either script, or types their own, and removes one", async () => {
+  const user = userEvent.setup()
+  const queued = [{ id: "q1", title: "எந்திரன்", mine: true }]
+  let status = 200
+  const { calls } = renderApp("/room/KMTR", {
+    "GET /auth/session": signedOut,
+    [`GET ${url}`]: { body: { ...room, me: "1" } },
+    "GET /api/movies": { body: movieList },
+    [`POST ${url}/queue`]: () => ({ status, body: { ...room, version: 4, me: "1", queue: queued } }),
+    [`DELETE ${url}/queue/q1`]: { body: { ...room, version: 5, me: "1" } },
+  })
+  expect(await screen.findByRole("heading", { name: "Movies for Blue to act" })).toBeVisible()
+  const input = screen.getByLabelText("Add a movie")
+  const options = screen.getByRole.bind(screen, "list", { name: "Movies to add" })
+
+  await user.type(input, "endhir")
+  await user.click(await within(options()).findByRole("button", { name: /எந்திரன்/ }))
+  await waitFor(() => expect(input).toHaveValue(""))
+  expect(screen.getByRole("list", { name: "Waiting for Blue" })).toHaveTextContent("எந்திரன்")
+
+  await user.type(input, "கில்")
+  expect(await within(options()).findByRole("button", { name: /Ghilli/ })).toBeVisible()
+  await user.clear(input)
+  await user.type(input, "Our own film")
+  status = 409
+  await user.click(within(options()).getByRole("button", { name: /as you typed it/ }))
+  expect(await screen.findByText(/already has that movie/)).toBeVisible()
+  expect(input).toHaveValue("Our own film")
+  expect(sentTo(calls, "POST", `${url}/queue`)).toEqual([{ movieId: "a" }, { title: "Our own film" }])
+
+  await user.click(screen.getByRole("button", { name: "Remove எந்திரன்" }))
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Waiting for Blue" })).not.toBeInTheDocument())
+})
+
+test("a player with twenty movies has to remove one first", async () => {
+  const queue = Array.from({ length: 20 }, (_, i) => ({ id: `q${i}`, title: `Film ${i}`, mine: true }))
+  renderApp("/room/KMTR", { "GET /auth/session": signedOut, [`GET ${url}`]: { body: during({}, { me: "2", queue }) } })
+  expect(await screen.findByText(/You added 20 movies/)).toBeVisible()
+  expect(screen.queryByLabelText("Add a movie")).not.toBeInTheDocument()
 })

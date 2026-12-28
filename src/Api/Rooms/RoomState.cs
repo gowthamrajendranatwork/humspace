@@ -11,7 +11,11 @@ public record PlayerView(Guid Id, string Name, Team Team, bool OnBreak);
 /// <summary>What one device may see. Each device gets its own, so a secret can never reach the wrong phone.</summary>
 /// <param name="GamesLeft">Only for the host. Empty means no limit.</param>
 public record RoomView(
-    string Code, long Version, DateTimeOffset ClosesAt, IReadOnlyList<PlayerView> Players, Guid? Me, bool IsHost, int? GamesLeft, GameView? Game);
+    string Code, long Version, DateTimeOffset ClosesAt, IReadOnlyList<PlayerView> Players, Guid? Me, bool IsHost, int? GamesLeft, GameView? Game,
+    IReadOnlyList<QueuedView> Queue);
+
+/// <summary>A movie this team keeps for the other team.</summary>
+public record QueuedView(Guid Id, string Title, bool Mine);
 
 /// <summary>Finds, locks, changes and shows a room with its game.</summary>
 public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accounts)
@@ -74,8 +78,13 @@ public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accou
             {
                 await db.SaveChangesAsync(ct);
                 await RefreshPlayersAsync(room, ct);
-                play.PeopleChanged();
+                play.PeopleChanged(clock.GetUtcNow());
                 room.Version++;
+            }
+
+            if (play.WantsNextMovie)
+            {
+                await DealAsync(room, play, ct);
             }
 
             Track(play);
@@ -109,7 +118,60 @@ public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accou
             sender.Player?.Id,
             sender.IsHost,
             sender.IsHost ? await GamesLeftAsync(room.HostId, user, ct) : null,
-            play is null ? null : GameView.For(play, sender, await ActorNameAsync(play, ct), clock.GetUtcNow()));
+            play is null ? null : GameView.For(play, sender, await ActorNameAsync(play, ct), clock.GetUtcNow()),
+            await QueueAsync(room, sender, ct));
+    }
+
+    /// <summary>
+    /// A player's own team's queue. During a game that is all of it. Between games people can change team, so they see
+    /// only what they added themselves.
+    /// </summary>
+    private async Task<IReadOnlyList<QueuedView>> QueueAsync(Room room, Sender sender, CancellationToken ct)
+    {
+        if (sender.Player is not { } me)
+        {
+            return [];
+        }
+
+        var all = play is { Game.EndedAt: null };
+        return await db.QueuedMovies
+            .Where(q => q.RoomId == room.Id && q.Team == me.Team && (all || q.PlayerId == me.Id))
+
+            // Hidden only once it is decided. A movie that vanished when the other team's queue dealt it would be a hint.
+            .Where(q => !db.TurnMovies.Any(t => t.RoomId == room.Id && t.MovieId == q.MovieId && t.Result != null))
+            .OrderBy(q => q.Id)
+            .Select(q => new QueuedView(q.Id, db.Movies.Single(m => m.Id == q.MovieId).Title, q.PlayerId == me.Id))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Deals a movie that nobody in this room has played: a random one that the rivals queued, or one from the main
+    /// list. Returns false when there is none left.
+    /// </summary>
+    public async Task<bool> DealAsync(Room room, Play dealing, CancellationToken ct)
+    {
+        var rivals = dealing.Turn!.Team == Team.Red ? Team.Blue : Team.Red;
+        var unplayed = db.Movies.Where(m => !db.TurnMovies.Any(t => t.RoomId == room.Id && t.MovieId == m.Id));
+        var movie =
+            await unplayed.Where(m => db.QueuedMovies.Any(q => q.RoomId == room.Id && q.Team == rivals && q.MovieId == m.Id))
+                .OrderBy(_ => EF.Functions.Random()).FirstOrDefaultAsync(ct) ??
+            await unplayed.Where(m => m.Listed && !db.QueuedMovies.Any(q => q.RoomId == room.Id && q.MovieId == m.Id))
+                .OrderBy(_ => EF.Functions.Random()).FirstOrDefaultAsync(ct);
+        if (movie is null)
+        {
+            if (dealing.WantsNextMovie)
+            {
+                dealing.OutOfMovies(clock.GetUtcNow());
+            }
+
+            return false;
+        }
+
+        dealing.Deal(movie, clock.GetUtcNow());
+
+        // The guessing team may have queued the same movie. That one stays, and is never dealt.
+        await db.QueuedMovies.Where(q => q.RoomId == room.Id && q.Team == rivals && q.MovieId == movie.Id).ExecuteDeleteAsync(ct);
+        return true;
     }
 
     public async Task<Sender> WhoAsync(Room room, Guid? deviceId, ClaimsPrincipal user, CancellationToken ct) => new(

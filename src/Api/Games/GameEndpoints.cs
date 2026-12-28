@@ -1,7 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Api.Accounts;
 using Api.Data;
-using Api.Movies;
 using Api.Platform;
 using Api.Rooms;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -111,7 +110,7 @@ public static class GameEndpoints
     /// other, so phones never have to handle a race.
     /// </summary>
     private static Task<Results<Ok<RoomView>, NotFound, ForbidHttpResult, Conflict>> MoveAsync(
-        string code, Guid turnId, MakeMove input, HttpContext http, AppDbContext db, RoomState rooms, Device device, TimeProvider clock, CancellationToken ct) =>
+        string code, Guid turnId, MakeMove input, HttpContext http, RoomState rooms, Device device, TimeProvider clock, CancellationToken ct) =>
         rooms.ChangeAsync(code, async Task<Results<Ok<RoomView>, NotFound, ForbidHttpResult, Conflict>> (room, play) =>
         {
             var move = input.Move!.Value;
@@ -123,12 +122,10 @@ public static class GameEndpoints
 
             if (play.WantsMovie(move, sender, turnId))
             {
-                if (await PickAsync(db, room, ct) is not { } movie)
+                if (!await rooms.DealAsync(room, play, ct))
                 {
                     return TypedResults.Conflict();
                 }
-
-                play.Deal(movie, clock.GetUtcNow());
             }
             else
             {
@@ -141,9 +138,4 @@ public static class GameEndpoints
 
             return TypedResults.Ok(await rooms.SaveAndViewAsync(room, sender, http.User, ct));
         }, () => TypedResults.NotFound(), ct);
-
-    private static Task<Movie?> PickAsync(AppDbContext db, Room room, CancellationToken ct) =>
-        db.Movies.Where(m => m.Listed && !db.TurnMovies.Any(t => t.RoomId == room.Id && t.MovieId == m.Id))
-            .OrderBy(_ => EF.Functions.Random())
-            .FirstOrDefaultAsync(ct);
 }

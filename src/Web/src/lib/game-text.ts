@@ -4,6 +4,7 @@ import { teams } from "@/lib/teams"
 export const rounds: Record<number, { name: string; rule: string }> = {
   1: { name: "Warm-up", rule: "No timer. One movie each, 1 point." },
   2: { name: "Beat the clock", rule: "Two minutes. 1 point, or 2 in the first minute." },
+  3: { name: "Rapid fire", rule: "Two minutes, as many movies as you can. 1 point each, and two passes." },
 }
 
 export const nameOf = (players: Player[], id: string | null) => players.find((p) => p.id === id)?.name
@@ -11,6 +12,11 @@ export const nameOf = (players: Player[], id: string | null) => players.find((p)
 /** What happened in the last turn, and who decided it, so that nobody can wonder. */
 export function describe(last: LastTurn) {
   const who = last.actor ?? teams[last.team].name
+  if (last.manyMovies) {
+    const list = (guessed: boolean) => last.movies.filter((m) => m.guessed === guessed).map((m) => m.title)
+    const missed = list(false)
+    return `${teams[last.team].name} got ${last.points} ${last.points === 1 ? "movie" : "movies"}${last.points ? `: ${list(true).join(", ")}` : ""}.${missed.length ? ` Not guessed: ${missed.join(", ")}.` : ""}`
+  }
   const movie = last.title ? ` The movie was ${last.title}.` : ""
   if (last.result === "guessed") {
     const by = { rivals: "", clock: "", host: " Marked correct by the host.", actor: ` ${who} said so, and nobody objected.` }[last.decidedBy ?? "rivals"]

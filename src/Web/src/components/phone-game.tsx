@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 
 import { HostControls } from "@/components/host-controls"
 import { Score } from "@/components/score"
@@ -49,6 +49,7 @@ function CurrentTurn({ room, turn, me, act, busy }: { room: Room; turn: Turn; me
         <p className="flex items-baseline justify-between">
           <span className="font-display text-5xl leading-none font-extrabold tabular-nums">{formatClock(clock.left)}</span>
           {clock.bonus && <span>2 points right now</span>}
+          {turn.manyMovies && <span>{turn.guessed} guessed so far</span>}
         </p>
       )}
       {me?.id === turn.actorId && me ? (
@@ -110,12 +111,24 @@ function Actor({ turn, act, busy, objectSeconds, teammates }: RoleProps & { team
       return (
         <>
           <Movie title={turn.title} />
-          <Big onClick={() => act("theyGotIt")} disabled={busy}>
-            They got it!
-          </Big>
-          <Small onClick={() => act("skip")} disabled={busy}>
-            Give up
-          </Small>
+          <JustDealt key={turn.movieId} turn={turn}>
+            {(tooSoon) => (
+              <>
+                <Big onClick={() => act("theyGotIt")} disabled={busy || tooSoon}>
+                  They got it!
+                </Big>
+                {turn.manyMovies ? (
+                  <Small onClick={() => act("skip")} disabled={busy || tooSoon || turn.passesLeft === 0}>
+                    Next movie, please ({turn.passesLeft} {turn.passesLeft === 1 ? "pass" : "passes"} left)
+                  </Small>
+                ) : (
+                  <Small onClick={() => act("skip")} disabled={busy}>
+                    Give up
+                  </Small>
+                )}
+              </>
+            )}
+          </JustDealt>
         </>
       )
   }
@@ -184,12 +197,29 @@ function Referee({ turn, actor, act, busy, objectSeconds }: RoleProps) {
           <Movie title={turn.title} />
           {turn.stage === "paused" && <Paused />}
           <p>Don't say it. Tap when you hear {teams[turn.team].name} say it.</p>
-          <Big onClick={() => act("gotIt")} disabled={busy}>
-            Got it
-          </Big>
+          <JustDealt key={turn.movieId} turn={turn}>
+            {(tooSoon) => (
+              <Big onClick={() => act("gotIt")} disabled={busy || tooSoon}>
+                Got it
+              </Big>
+            )}
+          </JustDealt>
         </>
       )
   }
+}
+
+/**
+ * In rapid fire a new movie takes the place of the last one. A second tap, or another referee's tap for the last movie,
+ * would land on the new one, so its buttons wait a moment.
+ */
+function JustDealt({ turn, children }: { turn: Turn; children: (tooSoon: boolean) => ReactNode }) {
+  const [tooSoon, setTooSoon] = useState(turn.manyMovies)
+  useEffect(() => {
+    const timer = setTimeout(() => setTooSoon(false), 1500)
+    return () => clearTimeout(timer)
+  }, [])
+  return children(tooSoon)
 }
 
 /** Anyone on the team can hand the turn to a player who is there. */

@@ -280,6 +280,10 @@ namespace Api.Data.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("decided_by");
 
+                    b.Property<int>("FromMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("from_ms");
+
                     b.Property<Guid>("MovieId")
                         .HasColumnType("uuid")
                         .HasColumnName("movie_id");
@@ -340,6 +344,10 @@ namespace Api.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("listed");
 
+                    b.Property<int>("TimesTyped")
+                        .HasColumnType("integer")
+                        .HasColumnName("times_typed");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -356,6 +364,43 @@ namespace Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("movies", (string)null);
+                });
+
+            modelBuilder.Entity("Api.Movies.QueuedMovie", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("MovieId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("movie_id");
+
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("player_id");
+
+                    b.Property<Guid>("RoomId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("room_id");
+
+                    b.Property<string>("Team")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("team");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MovieId");
+
+                    b.HasIndex("PlayerId");
+
+                    b.HasIndex("RoomId", "Team", "MovieId")
+                        .IsUnique();
+
+                    b.ToTable("queued_movies", (string)null);
                 });
 
             modelBuilder.Entity("Api.Notes.Note", b =>
@@ -576,6 +621,27 @@ namespace Api.Data.Migrations
                     b.HasOne("Api.Games.Turn", null)
                         .WithMany()
                         .HasForeignKey("TurnId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Api.Movies.QueuedMovie", b =>
+                {
+                    b.HasOne("Api.Movies.Movie", null)
+                        .WithMany()
+                        .HasForeignKey("MovieId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Api.Rooms.Player", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Api.Rooms.Room", null)
+                        .WithMany()
+                        .HasForeignKey("RoomId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

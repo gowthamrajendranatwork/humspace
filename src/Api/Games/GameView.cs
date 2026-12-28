@@ -17,10 +17,14 @@ public enum Stage
 }
 
 public record TurnView(
-    Guid Id, Team Team, Guid? ActorId, Stage Stage, int? Seconds, int BonusSeconds, int UsedMs, int? ObjectMs, Guid? MovieId, string? Title, bool CanSwap);
+    Guid Id, Team Team, Guid? ActorId, Stage Stage, int? Seconds, int BonusSeconds, int UsedMs, int? ObjectMs, Guid? MovieId, string? Title, bool CanSwap,
+    bool ManyMovies, int PassesLeft, int Guessed, Guid? LastGuessedId);
 
+public record PlayedMovie(Guid Id, string Title, bool Guessed);
+
+/// <param name="Movies">Only in a round with many movies. A guess there is never replayed, so the titles are no secret any more.</param>
 /// <param name="Title">Empty while the host can still undo a correct guess, because a replay with a known title is no game.</param>
-public record LastTurnView(Guid TurnId, Team Team, string? Actor, Result? Result, Decider? DecidedBy, int Points, string? Title, bool CanUndo);
+public record LastTurnView(Guid TurnId, Team Team, string? Actor, Result? Result, Decider? DecidedBy, int Points, string? Title, bool CanUndo, bool ManyMovies, IReadOnlyList<PlayedMovie> Movies);
 
 public record GameView(
     Guid Id, bool Ended, IReadOnlyList<int> Rounds, int Round, int TurnsPerTeam, int TurnInRound, bool TimersOff, int Red, int Blue, TurnView? Turn, LastTurnView? Last)
@@ -70,16 +74,24 @@ public record GameView(
             turn.ClaimedAt is { } claimed ? (int)Math.Max(0, (claimed + Play.TimeToObject - now).TotalMilliseconds) : null,
             movie?.Id,
             isActor || isReferee ? movie?.Title : null,
-            isActor && stage == Stage.Shown && !turn.Swapped);
+            isActor && stage == Stage.Shown && !turn.Swapped,
+            round.ManyMovies,
+            play.PassesLeft,
+            play.Movies.Count(m => m.TurnId == turn.Id && m.Result == Result.Guessed),
+            play.Movies.LastOrDefault(m => m.TurnId == turn.Id && m.Result == Result.Guessed)?.Id);
     }
 
     private static LastTurnView ViewOf(Play play, Turn last, string? actor)
     {
         var movie = play.Movies.LastOrDefault(m => m.TurnId == last.Id && m.DecidedBy is not null);
-        var canUndo = play.Turn is null or { StartedAt: null };
+        var many = Games.Round.Get(last.Round).ManyMovies;
+        var played = many ? play.Movies.Where(m => m.TurnId == last.Id && m.DecidedBy is not null).Select(m => new PlayedMovie(m.Id, m.Title, m.Result == Result.Guessed)).ToList() : [];
+        var canUndo = many ? played.Exists(m => m.Guessed) : !play.HasBegun(play.Turn);
         return new(
-            last.Id, last.Team, actor, movie?.Result, movie?.DecidedBy, movie?.Points ?? 0,
-            movie?.Result == Result.Guessed && canUndo ? null : movie?.Title,
-            canUndo);
+            last.Id, last.Team, actor, movie?.Result, movie?.DecidedBy, many ? played.Count(m => m.Guessed) : movie?.Points ?? 0,
+            !many && movie?.Result == Result.Guessed && canUndo ? null : movie?.Title,
+            canUndo,
+            many,
+            played);
     }
 }
