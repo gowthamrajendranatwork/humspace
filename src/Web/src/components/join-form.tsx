@@ -5,7 +5,7 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { api, hasStatus, roomQuery, type Join, type Player, type Team } from "@/lib/api"
+import { api, hasStatus, newest, roomQuery, type Join, type Player, type Team } from "@/lib/api"
 import { teamIds, teams } from "@/lib/teams"
 import { cn } from "@/lib/utils"
 
@@ -62,7 +62,7 @@ export function useJoin(code: string, onJoined?: () => void) {
   return useMutation({
     mutationFn: (input: Join) => api.join(code, input),
     onSuccess: (room) => {
-      client.setQueryData(roomQuery(code).queryKey, room)
+      client.setQueryData(roomQuery(code).queryKey, (held) => newest(held, room))
       onJoined?.()
     },
   })
@@ -75,7 +75,7 @@ export function JoinProblem({ error }: { error: Error | null }) {
   return (
     <p role="alert" className="text-destructive">
       {hasStatus(error, 409)
-        ? "This room is full. Ask the host to remove someone who left."
+        ? "Teams stay the same during a game, and a room holds 30 players. Try your own team's code."
         : hasStatus(error, 404)
           ? "This room has closed. Ask your host for a new code."
           : "That did not work. Please try again."}

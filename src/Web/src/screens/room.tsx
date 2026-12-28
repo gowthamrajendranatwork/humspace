@@ -3,10 +3,14 @@ import { X } from "lucide-react"
 import { useState } from "react"
 import { useNavigate, useParams } from "react-router"
 
+import { BreakButton } from "@/components/break-button"
+import { FinalScore } from "@/components/final-score"
 import { JoinForm } from "@/components/join-form"
+import { PhoneGame } from "@/components/phone-game"
 import { RoomGone } from "@/components/room-gone"
 import { Reconnecting, RoomLoading } from "@/components/room-loading"
 import { ShareButton } from "@/components/share-button"
+import { StartGame } from "@/components/start-game"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
@@ -31,6 +35,7 @@ export function Component() {
     return <RoomGone />
   }
   const me = room.players.find((p) => p.id === room.me)
+  const playing = room.game && !room.game.ended ? room.game : null
 
   return (
     <div className="space-y-8">
@@ -38,8 +43,14 @@ export function Component() {
       <Reconnecting room={query} />
       <h1 className="sr-only">Room {code}</h1>
 
+      {playing ? (
+        <PhoneGame room={room} game={playing} me={me} />
+      ) : (
+        room.game && <FinalScore game={room.game} />
+      )}
+
       {me ? (
-        <Me code={code} me={me} onLeave={() => remove.mutate(me.id)} />
+        !playing && <Me code={code} me={me} onLeave={() => remove.mutate(me.id)} />
       ) : (
         <section className="space-y-4">
           <h2 className="text-2xl font-bold">{room.isHost ? "Join your own game" : "Join the game"}</h2>
@@ -47,17 +58,24 @@ export function Component() {
         </section>
       )}
 
-      {room.isHost && <HostTools room={room} />}
+      {room.isHost && !playing && <StartGame room={room} />}
+      {room.isHost && !playing && <BigScreen room={room} />}
 
       <section className="space-y-4">
         <h2 className="text-xl font-semibold">Who is playing</h2>
         <div className="grid grid-cols-2 gap-3">
           {teamIds.map((team) => (
-            <TeamList key={team} team={team} room={room} onRemove={room.isHost ? (player) => remove.mutate(player.id) : undefined} />
+            <TeamList key={team} team={team} room={room} me={me} onRemove={room.isHost ? (player) => remove.mutate(player.id) : undefined} />
           ))}
         </div>
       </section>
 
+      {room.isHost && playing && <BigScreen room={room} />}
+      {me && playing && (
+        <Button variant="outline" size="lg" className="w-full" onClick={() => remove.mutate(me.id)}>
+          Leave the room
+        </Button>
+      )}
       {room.isHost && <CloseRoom code={code} />}
     </div>
   )
@@ -69,7 +87,7 @@ function Me({ code, me, onLeave }: { code: string; me: Player; onLeave: () => vo
     <section className={`space-y-4 rounded-3xl p-6 ${teams[me.team].className}`}>
       <div>
         <h2 className="text-4xl leading-tight font-extrabold break-words">{me.name}</h2>
-        <p className="text-lg">You are on the {teams[me.team].name} team. The game starts soon.</p>
+        <p className="text-lg">You are on the {teams[me.team].name} team. The host starts the game.</p>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger render={<Button className="bg-white text-stage hover:bg-white/85" />}>Change name or team</DialogTrigger>
@@ -85,7 +103,7 @@ function Me({ code, me, onLeave }: { code: string; me: Player; onLeave: () => vo
   )
 }
 
-function HostTools({ room }: { room: Room }) {
+function BigScreen({ room }: { room: Room }) {
   return (
     <section className="space-y-4 rounded-3xl border bg-card p-6">
       <h2 className="text-xl font-semibold">Show the codes on the big screen</h2>
@@ -101,7 +119,7 @@ function HostTools({ room }: { room: Room }) {
   )
 }
 
-function TeamList({ team, room, onRemove }: { team: Team; room: Room; onRemove?: (player: Player) => void }) {
+function TeamList({ team, room, me, onRemove }: { team: Team; room: Room; me?: Player; onRemove?: (player: Player) => void }) {
   const players = room.players.filter((p) => p.team === team)
   return (
     <div className="overflow-hidden rounded-2xl border bg-card">
@@ -113,11 +131,13 @@ function TeamList({ team, room, onRemove }: { team: Team; room: Room; onRemove?:
       ) : (
         <ul className="divide-y">
           {players.map((player) => (
-            <li key={player.id} className="flex min-h-12 items-center justify-between gap-1 pl-4">
-              <span className="min-w-0 py-2 break-words">
+            <li key={player.id} className="flex min-h-12 flex-wrap items-center justify-between gap-x-1 pl-4">
+              <span className="min-w-0 flex-1 py-2 break-words">
                 {player.name}
                 {player.id === room.me && <span className="text-muted-foreground"> (you)</span>}
+                {player.onBreak && <span className="block text-sm text-muted-foreground">Taking a break</span>}
               </span>
+              {(room.isHost || me?.team === team) && <BreakButton code={room.code} player={player} />}
               {onRemove && player.id !== room.me && <Remove player={player} onRemove={() => onRemove(player)} />}
             </li>
           ))}

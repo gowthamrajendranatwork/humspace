@@ -13,7 +13,7 @@ Merge a pull request and it goes live by itself, but only if every gate passes.
 | `scripts` | Release, rollback, one-time setup and teardown |
 | `.github/workflows` | Quality gates, release, rollback, nightly scan |
 
-The API code follows the game: `Accounts` is who may host, `Rooms` is a party with its two teams. `Notes` and `services/analysis` are examples left from FireStarter. The screens no longer use them, and a later release removes them.
+The API code follows the game: `Accounts` is who may host, `Rooms` is a party with its two teams, `Games` is the rules and `Movies` the main list of films. `Notes` and `services/analysis` are examples left from FireStarter. The screens no longer use them, and a later release removes them.
 
 ## Run it on your computer
 

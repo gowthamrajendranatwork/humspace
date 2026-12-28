@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
-import { Navigate, useNavigate, useParams } from "react-router"
+import { Link, Navigate, useNavigate, useParams } from "react-router"
 
 import { JoinForm, JoinProblem, useJoin } from "@/components/join-form"
+import { Message } from "@/components/message"
 import { RoomLoading } from "@/components/room-loading"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { roomQuery, type Player, type Team } from "@/lib/api"
 import { isTeam, teams } from "@/lib/teams"
 
@@ -22,6 +23,17 @@ export function Component() {
   const me = room.data.players.find((p) => p.id === room.data.me)
   if (!isTeam(team) || me?.team === team) {
     return <Navigate to={toRoom} replace />
+  }
+
+  if (me && room.data.game && !room.data.game.ended) {
+    return (
+      <Message title={`You are on the ${teams[me.team].name} team`}>
+        <p>Teams stay the same during a game. You can switch when it ends.</p>
+        <Link to={toRoom} className={buttonVariants({ size: "lg" })}>
+          Back to the game
+        </Link>
+      </Message>
+    )
   }
 
   return (

@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
 import { QRCodeSVG } from "qrcode.react"
-import { useEffect } from "react"
 import { useParams } from "react-router"
 
+import { TvGame } from "@/components/tv-game"
 import { RoomGone } from "@/components/room-gone"
 import { Reconnecting, RoomLoading } from "@/components/room-loading"
 import { hasStatus, roomQuery, type Player, type Team } from "@/lib/api"
 import { teamIds, teams } from "@/lib/teams"
+import { useScreenOn } from "@/lib/use-screen-on"
 import { cn } from "@/lib/utils"
 
 /** View only. It never shows a movie, because everyone can see it. */
@@ -27,6 +28,16 @@ export function Component() {
       <main className="p-6">
         <RoomGone to="/tv" action="Type a new code" />
       </main>
+    )
+  }
+
+  if (query.data.game) {
+    return (
+      <>
+        <title>{`Room ${code} · Humspace`}</title>
+        <Reconnecting room={query} />
+        <TvGame room={query.data} game={query.data.game} />
+      </>
     )
   }
 
@@ -77,19 +88,4 @@ function TeamPanel({ team, code, players }: { team: Team; code: string; players:
       </div>
     </section>
   )
-}
-
-/** Stops a laptop from going dark in the middle of the party. Not every browser can, and then nothing happens. */
-function useScreenOn() {
-  useEffect(() => {
-    // The browser drops the lock when someone opens another tab, so ask again when they return.
-    const keepOn = () => {
-      if (document.visibilityState === "visible") {
-        void navigator.wakeLock?.request("screen").catch(() => undefined)
-      }
-    }
-    keepOn()
-    document.addEventListener("visibilitychange", keepOn)
-    return () => document.removeEventListener("visibilitychange", keepOn)
-  }, [])
 }
