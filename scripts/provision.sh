@@ -60,7 +60,13 @@ BUDGET_START=${BUDGET_START:-$(date -u +%Y-%m-01)}
 export REGISTRY REGISTRY_GROUP GITHUB_SUBJECT BUDGET_START
 
 echo "Network, database and monitoring. The first run takes 10 to 20 minutes."
-deploy_client=$(az deployment group create -g "$group" -n platform -p "infra/$environment.bicepparam" --query properties.outputs.deployClientId.value -o tsv)
+deploy_client=$(az deployment group create -g "$group" -n platform -p "infra/$environment.bicepparam" --query properties.outputs.deployClientId.value -o tsv) || {
+  echo "If the error above says SkuNotAvailable, $LOCATION has no room for this database size today. To move:" >&2
+  echo "  1. scripts/find-region.sh            finds a region that has room" >&2
+  echo "  2. scripts/teardown.sh $environment" >&2
+  echo "  3. Change LOCATION in infra/settings.env, and run this again." >&2
+  exit 1
+}
 
 echo "Sign-in registration"
 auth_client=$(az ad app list --display-name "$name" --query "[?displayName=='$name'].appId | [0]" -o tsv)

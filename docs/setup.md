@@ -24,6 +24,8 @@ scripts/provision.sh staging
 
 If your subscription may not create databases in the region you chose, the script says so before it creates anything, and lists regions that work. New subscriptions often have this limit.
 
+If provisioning stops with `SkuNotAvailable`, the region has no room for the small database today, which Azure does not show in advance. Run `scripts/find-region.sh`: it tries a real database in several regions at once and names one that works. Keep staging and production in the same region.
+
 This creates resources that cost money every month. Check sizes and the budget in `infra/staging.bicepparam` first. Merge any pull request to deploy.
 
 ## 3. Create production

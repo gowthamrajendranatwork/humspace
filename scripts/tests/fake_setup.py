@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Stands in for `az` and `gh` while an environment is created or deleted. Used only by tests."""
 
+import fcntl
 import json
 import os
 import sys
@@ -10,6 +11,8 @@ from typing import Any
 import jmespath
 
 STATE = Path(os.environ["FAKE_STATE"])
+lock = STATE.with_suffix(".lock").open("w")
+fcntl.flock(lock, fcntl.LOCK_EX)
 state: dict[str, Any] = json.loads(STATE.read_text())
 tool, args = Path(sys.argv[0]).name, sys.argv[1:]
 state["log"].append(" ".join([tool, *args]))
@@ -89,6 +92,10 @@ match [a for a in args[: next((i for i, a in enumerate(args) if a.startswith("-"
     case ["resource", "show"]:
         sys.exit("ResourceNotFound")
     case ["deployment", "group", "create"]:
+        if option("-f") in ("infra/platform.bicep", "infra/region-check.bicep") or option("-n") == "platform":
+            where = option("-p").removeprefix("location=") if "region-check" in option("-f") else group["location"]
+            if where in state["full"]:
+                sys.exit('{"code": "SkuNotAvailable", "message": "Specified SKU is not supported in this region."}')
         finish({"properties": {"outputs": {"name": {"value": "registry1"}, "deployClientId": {"value": "deploy-1"}}}})
     case ["containerapp", "env", "show"]:
         finish({"properties": {"defaultDomain": "example.azurecontainerapps.io"}})

@@ -24,7 +24,7 @@ class Cloud:
             (self.bin / tool).write_text(f"#!{sys.executable}\n" + (Path(__file__).parent / "fake_setup.py").read_text())
             (self.bin / tool).chmod(0o755)
         self.locate("eastus2")
-        self.save(dns={}, hosts={}, released=True)
+        self.save(dns={}, hosts={}, released=True, full=[])
         self.save(
             groups={
                 "rg-demo-shared": {"location": "eastus2"},
@@ -197,3 +197,27 @@ def test_production_works_where_github_has_no_approvals(cloud: Cloud) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert "by themselves" in result.stdout
     assert cloud.state["variables"]["DEPLOY_PRODUCTION"] == "true"
+
+
+def test_a_full_region_is_explained(cloud: Cloud) -> None:
+    cloud.save(groups={}, full=["eastus2"])
+    result = cloud.run("provision.sh", "staging", "y")
+    assert result.returncode != 0
+    assert "scripts/find-region.sh" in result.stderr
+
+
+def test_finding_a_region_tries_each_one_and_cleans_up(cloud: Cloud) -> None:
+    before = cloud.state["groups"]
+    cloud.save(full=["centralus"])
+    result = cloud.run("find-region.sh", "centralus", "y", "westus3", "eastus")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "centralus: no (SkuNotAvailable)" in result.stdout
+    assert "LOCATION=westus3\n" in result.stdout
+    assert cloud.state["groups"] == before
+
+
+def test_finding_no_region_also_cleans_up(cloud: Cloud) -> None:
+    before = cloud.state["groups"]
+    cloud.save(full=["westus3"])
+    assert cloud.run("find-region.sh", "westus3", "y").returncode != 0
+    assert cloud.state["groups"] == before
