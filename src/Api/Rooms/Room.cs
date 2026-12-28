@@ -21,6 +21,9 @@ public class Room
     /// <summary>For clean-up, not for selling: a break to look after children must not cost anyone a game.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(12);
 
+    /// <summary>A room stays open at least this long after a game starts.</summary>
+    public static readonly TimeSpan TimeForAGame = TimeSpan.FromHours(3);
+
     /// <summary>Names are personal, so they go soon after the party.</summary>
     public static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
 
@@ -28,11 +31,14 @@ public class Room
     public Guid HostId { get; init; }
     public string Code { get; init; } = "";
     public DateTimeOffset OpenedAt { get; init; }
-    public DateTimeOffset ClosesAt { get; init; }
+    public DateTimeOffset ClosesAt { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
 
     /// <summary>Goes up with every change, so a device can ask "anything newer than 41?".</summary>
     public long Version { get; set; }
+
+    /// <summary>When the clock of the running game changes something by itself, such as "time is up". See Play.Settle.</summary>
+    public DateTimeOffset? DueAt { get; set; }
 
     public static Room Open(Guid hostId, DateTimeOffset now) => new()
     {
@@ -55,6 +61,12 @@ public class Player
     public Guid DeviceId { get; init; }
     public string Name { get; set; } = "";
     public Team Team { get; set; }
+
+    /// <summary>Skipped when the game suggests who acts next.</summary>
+    public bool OnBreak { get; set; }
+
+    /// <summary>How often they acted this evening. Whoever acted least is next.</summary>
+    public int Acts { get; set; }
     public DateTimeOffset JoinedAt { get; init; }
 
     /// <summary>Set when they leave or the host removes them. Joining again clears it.</summary>

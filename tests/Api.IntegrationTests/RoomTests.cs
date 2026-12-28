@@ -15,13 +15,13 @@ public class RoomTests(ApiFixture api)
     private async Task<(HttpClient Host, string Code)> OpenAsync()
     {
         var host = api.SignedInAs($"host-{Guid.NewGuid()}");
-        await MakeTesterAsync(host);
+        await MakeTesterAsync(api, host);
         var response = await host.PostAsync("/api/rooms", null, Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (host, (await response.Content.ReadFromJsonAsync<OpenRoom>(Ct))!.Code);
     }
 
-    private async Task MakeTesterAsync(HttpClient host)
+    internal static async Task MakeTesterAsync(ApiFixture api, HttpClient host)
     {
         var made = await api.Owner().PostAsJsonAsync("/api/owner/codes", new { label = "Test", maxUses = 1, daysValid = 1 }, Ct);
         var code = (await made.Content.ReadFromJsonAsync<Accounts.NewCode>(Ct))!.Code;

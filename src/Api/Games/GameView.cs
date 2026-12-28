@@ -1,0 +1,85 @@
+using Api.Rooms;
+
+namespace Api.Games;
+
+public enum Stage
+{
+    /// <summary>The actor has not seen the movie. The team can still pass the turn.</summary>
+    Ready,
+
+    /// <summary>Only the actor sees the movie.</summary>
+    Shown,
+    Acting,
+    Paused,
+
+    /// <summary>The actor said "They got it!", and the rivals can object.</summary>
+    Claimed,
+}
+
+public record TurnView(
+    Guid Id, Team Team, Guid? ActorId, Stage Stage, int? Seconds, int BonusSeconds, int UsedMs, int? ObjectMs, Guid? MovieId, string? Title, bool CanSwap);
+
+/// <param name="Title">Empty while the host can still undo a correct guess, because a replay with a known title is no game.</param>
+public record LastTurnView(Guid TurnId, Team Team, string? Actor, Result? Result, Decider? DecidedBy, int Points, string? Title, bool CanUndo);
+
+public record GameView(
+    Guid Id, bool Ended, IReadOnlyList<int> Rounds, int Round, int TurnsPerTeam, int TurnInRound, bool TimersOff, int Red, int Blue, TurnView? Turn, LastTurnView? Last)
+{
+    /// <summary>The one place that decides who may see the movie.</summary>
+    public static GameView For(Play play, Sender sender, string? lastActor, DateTimeOffset now)
+    {
+        var game = play.Game;
+        var turn = play.Turn;
+        return new(
+            game.Id,
+            game.EndedAt is not null,
+            game.Rounds,
+            game.Round,
+            game.TurnsPerTeam,
+            play.Turns.Count(t => t.Round == game.Round),
+            game.TimersOff,
+            play.Score(Team.Red),
+            play.Score(Team.Blue),
+            turn is null ? null : ViewOf(play, turn, sender, now),
+            play.LastTurn is { } last ? ViewOf(play, last, lastActor) : null);
+    }
+
+    private static TurnView ViewOf(Play play, Turn turn, Sender sender, DateTimeOffset now)
+    {
+        var movie = play.Movie;
+        var stage = turn switch
+        {
+            { ClaimedAt: not null } => Stage.Claimed,
+            { RunningSince: not null } => Stage.Acting,
+            { StartedAt: not null } => Stage.Paused,
+            _ => movie is null ? Stage.Ready : Stage.Shown,
+        };
+
+        // The TV has no player, so it never gets the movie. Neither does a host whose own team is guessing.
+        var isActor = sender.Player is { } me && me.Id == turn.ActorId;
+        var isReferee = sender.Player is { } other && other.Team != turn.Team && turn.StartedAt is not null;
+        var round = Games.Round.Get(turn.Round);
+        return new(
+            turn.Id,
+            turn.Team,
+            turn.ActorId,
+            stage,
+            turn.StartedAt is not null ? turn.Seconds : play.Game.TimersOff ? null : round.Seconds,
+            round.BonusSeconds,
+            turn.UsedAt(now),
+            turn.ClaimedAt is { } claimed ? (int)Math.Max(0, (claimed + Play.TimeToObject - now).TotalMilliseconds) : null,
+            movie?.Id,
+            isActor || isReferee ? movie?.Title : null,
+            isActor && stage == Stage.Shown && !turn.Swapped);
+    }
+
+    private static LastTurnView ViewOf(Play play, Turn last, string? actor)
+    {
+        var movie = play.Movies.LastOrDefault(m => m.TurnId == last.Id && m.DecidedBy is not null);
+        var canUndo = play.Turn is null or { StartedAt: null };
+        return new(
+            last.Id, last.Team, actor, movie?.Result, movie?.DecidedBy, movie?.Points ?? 0,
+            movie?.Result == Result.Guessed && canUndo ? null : movie?.Title,
+            canUndo);
+    }
+}

@@ -14,6 +14,7 @@ public class Account
 {
     public const int MaxName = 100;
     public const int MaxEmail = 320;
+    public const int TesterGamesADay = 10;
 
     public Guid Id { get; init; }
 

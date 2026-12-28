@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Api.Accounts;
 using Api.Data;
+using Api.Games;
 using Api.Platform;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -11,14 +12,11 @@ namespace Api.Rooms;
 
 public record OpenRoom(string Code, DateTimeOffset ClosesAt);
 
-public record PlayerView(Guid Id, string Name, Team Team);
-
-/// <summary>What one device may see. Each device gets its own, so a secret can never reach the wrong phone.</summary>
-public record RoomView(string Code, long Version, DateTimeOffset ClosesAt, IReadOnlyList<PlayerView> Players, Guid? Me, bool IsHost);
-
 public record Join(
     [property: Required, StringLength(Player.MaxName), RegularExpression(@".*\S.*")] string Name,
     [property: Required] Team? Team);
+
+public record Break(bool OnBreak);
 
 public static class RoomEndpoints
 {
@@ -33,12 +31,13 @@ public static class RoomEndpoints
         rooms.MapGet("/{code}", ViewAsync).AllowAnonymous();
         rooms.MapPut("/{code}/me", JoinAsync).AllowAnonymous();
         rooms.MapDelete("/{code}/players/{id:guid}", RemoveAsync).AllowAnonymous();
+        rooms.MapPut("/{code}/players/{id:guid}/break", BreakAsync).AllowAnonymous();
     }
 
-    private static async Task<IEnumerable<OpenRoom>> MineAsync(ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IEnumerable<OpenRoom>> MineAsync(ClaimsPrincipal user, AppDbContext db, RoomState rooms, CancellationToken ct)
     {
         var subject = CurrentAccount.SubjectOf(user);
-        var mine = await StillOpen(db, clock.GetUtcNow())
+        var mine = await rooms.StillOpen()
             .Where(r => db.Accounts.Any(a => a.Id == r.HostId && a.Subject == subject))
             .OrderByDescending(r => r.OpenedAt)
             .ToListAsync(ct);
@@ -46,7 +45,7 @@ public static class RoomEndpoints
     }
 
     private static async Task<Results<Ok<OpenRoom>, ForbidHttpResult, Conflict>> OpenAsync(
-        ClaimsPrincipal user, AppDbContext db, CurrentAccount current, TimeProvider clock, CancellationToken ct)
+        ClaimsPrincipal user, AppDbContext db, RoomState rooms, CurrentAccount current, TimeProvider clock, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
 
@@ -66,7 +65,7 @@ public static class RoomEndpoints
                         return TypedResults.Forbid();
                     }
 
-                    if (await StillOpen(db, now).CountAsync(r => r.HostId == account.Id, ct) >= Room.MaxOpenForOneHost)
+                    if (await rooms.StillOpen().CountAsync(r => r.HostId == account.Id, ct) >= Room.MaxOpenForOneHost)
                     {
                         return TypedResults.Conflict();
                     }
@@ -84,69 +83,76 @@ public static class RoomEndpoints
         }
     }
 
-    private static async Task<Results<NoContent, NotFound>> CloseAsync(string code, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    private static async Task<Results<NoContent, NotFound>> CloseAsync(string code, ClaimsPrincipal user, AppDbContext db, RoomState rooms, TimeProvider clock, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var subject = CurrentAccount.SubjectOf(user);
-        var closed = await StillOpen(db, now)
-            .Where(r => r.Code == Clean(code) && db.Accounts.Any(a => a.Id == r.HostId && a.Subject == subject))
+        var closed = await rooms.StillOpen()
+            .Where(r => r.Code == RoomState.Clean(code) && db.Accounts.Any(a => a.Id == r.HostId && a.Subject == subject))
             .ExecuteUpdateAsync(r => r.SetProperty(x => x.ClosedAt, now), ct);
         return closed == 1 ? TypedResults.NoContent() : TypedResults.NotFound();
     }
 
     private static async Task<Results<Ok<RoomView>, NoContent, NotFound, StatusCodeHttpResult>> ViewAsync(
-        string code, long? since, HttpContext http, AppDbContext db, Device device, Guesses guesses, TimeProvider clock, CancellationToken ct)
+        string code, long? since, HttpContext http, RoomState rooms, Device device, Guesses guesses, CancellationToken ct)
     {
         var deviceId = device.FindOrIssue(http);
-        var room = await StillOpen(db, clock.GetUtcNow()).AsNoTracking().SingleOrDefaultAsync(r => r.Code == Clean(code), ct);
-        var view = room is null ? null : await ViewOfAsync(room, deviceId, http.User, db, ct);
+        var room = await rooms.FindAsync(code, ct);
+        var sender = room is null ? null : await rooms.WhoAsync(room, deviceId, http.User, ct);
 
         // Someone who tries many codes learns nothing more, not even from a right one. People already in the room do not notice.
-        if (view is null or { Me: null, IsHost: false } && guesses.UsedUp(http))
+        if (sender is null or { Player: null, IsHost: false } && guesses.UsedUp(http))
         {
             return TypedResults.StatusCode(StatusCodes.Status429TooManyRequests);
         }
 
-        if (view is null)
+        if (room is null || sender is null)
         {
             guesses.Missed(http);
             return TypedResults.NotFound();
         }
 
-        return view.Version == since ? TypedResults.NoContent() : TypedResults.Ok(view);
+        return room.Version == since ? TypedResults.NoContent() : TypedResults.Ok(await rooms.ViewAsync(room, sender, http.User, ct));
     }
 
     /// <summary>Joins, renames or changes team. Sending it twice changes nothing, so a phone can safely try again.</summary>
     private static async Task<Results<Ok<RoomView>, NotFound, Conflict>> JoinAsync(
-        string code, Join input, HttpContext http, AppDbContext db, Device device, Guesses guesses, TimeProvider clock, CancellationToken ct)
+        string code, Join input, HttpContext http, AppDbContext db, RoomState rooms, Device device, Guesses guesses, TimeProvider clock, CancellationToken ct)
     {
         var deviceId = device.FindOrIssue(http);
-        var result = await db.InTransactionAsync(async Task<Results<Ok<RoomView>, NotFound, Conflict>> () =>
+        var team = input.Team!.Value;
+        var result = await rooms.ChangeAsync(code, async Task<Results<Ok<RoomView>, NotFound, Conflict>> (room, play) =>
         {
-            if (await LockAsync(db, code, clock.GetUtcNow(), ct) is not { } room)
-            {
-                return TypedResults.NotFound();
-            }
-
             var player = await db.Players.SingleOrDefaultAsync(p => p.RoomId == room.Id && p.DeviceId == deviceId, ct);
-            if (player is null or { LeftAt: not null } &&
-                await db.Players.CountAsync(p => p.RoomId == room.Id && p.LeftAt == null, ct) >= Room.MaxPlayers)
+            var isIn = player is { LeftAt: null };
+
+            // During a game, nobody may take what they know to the other team. Leaving first does not help either.
+            var switches = player is not null && player.Team != team;
+            if ((switches && play?.Game.EndedAt is null && play is not null) ||
+                (!isIn && await db.Players.CountAsync(p => p.RoomId == room.Id && p.LeftAt == null, ct) >= Room.MaxPlayers))
             {
                 return TypedResults.Conflict();
             }
 
-            if (player is null)
+            if (!isIn || switches)
             {
-                player = new Player { Id = Guid.CreateVersion7(clock.GetUtcNow()), RoomId = room.Id, DeviceId = deviceId, JoinedAt = clock.GetUtcNow() };
-                db.Players.Add(player);
+                var teammates = await db.Players.Where(p => p.RoomId == room.Id && p.LeftAt == null && p.Team == team).ToListAsync(ct);
+                var acts = Play.StartingActs(teammates);
+                if (player is null)
+                {
+                    player = new Player { Id = Guid.CreateVersion7(clock.GetUtcNow()), RoomId = room.Id, DeviceId = deviceId, JoinedAt = clock.GetUtcNow() };
+                    db.Players.Add(player);
+                }
+
+                player.Acts = Math.Max(player.Acts, acts);
+                player.OnBreak = false;
             }
 
-            player.Name = input.Name.Trim();
-            player.Team = input.Team!.Value;
+            player!.Name = input.Name.Trim();
+            player.Team = team;
             player.LeftAt = null;
-            await SaveAsync(db, room, ct);
-            return TypedResults.Ok(await ViewOfAsync(room, deviceId, http.User, db, ct));
-        }, ct);
+            return TypedResults.Ok(await rooms.SaveAndViewAsync(room, new Sender(player, await rooms.IsHostAsync(room, http.User, ct)), http.User, ct));
+        }, () => TypedResults.NotFound(), ct);
 
         if (result.Result is NotFound)
         {
@@ -158,57 +164,41 @@ public static class RoomEndpoints
 
     /// <summary>The host can remove anyone. A player can remove themselves.</summary>
     private static Task<Results<NoContent, NotFound>> RemoveAsync(
-        string code, Guid id, HttpContext http, AppDbContext db, Device device, TimeProvider clock, CancellationToken ct) =>
-        db.InTransactionAsync(async Task<Results<NoContent, NotFound>> () =>
+        string code, Guid id, HttpContext http, AppDbContext db, RoomState rooms, Device device, TimeProvider clock, CancellationToken ct) =>
+        rooms.ChangeAsync(code, async Task<Results<NoContent, NotFound>> (room, _) =>
         {
-            if (await LockAsync(db, code, clock.GetUtcNow(), ct) is not { } room ||
-                await db.Players.SingleOrDefaultAsync(p => p.RoomId == room.Id && p.Id == id, ct) is not { } player ||
-                (player.DeviceId != device.Find(http) && !await IsHostAsync(room, http.User, db, ct)))
+            if (await db.Players.SingleOrDefaultAsync(p => p.RoomId == room.Id && p.Id == id, ct) is not { } player ||
+                (player.DeviceId != device.Find(http) && !await rooms.IsHostAsync(room, http.User, ct)))
             {
                 return TypedResults.NotFound();
             }
 
             player.LeftAt ??= clock.GetUtcNow();
-            await SaveAsync(db, room, ct);
+            await rooms.SaveAsync(room, ct);
             return TypedResults.NoContent();
-        }, ct);
+        }, () => TypedResults.NotFound(), ct);
 
-    private static IQueryable<Room> StillOpen(AppDbContext db, DateTimeOffset now) =>
-        db.Rooms.Where(r => r.ClosedAt == null && r.ClosesAt > now);
-
-    /// <summary>Changes to one room take turns, so counts and rules checked after this line still hold when we save.</summary>
-    private static async Task<Room?> LockAsync(AppDbContext db, string code, DateTimeOffset now, CancellationToken ct) =>
-        (await db.Rooms.FromSql($"select * from rooms where code = {Clean(code)} and closed_at is null and closes_at > {now} for update").ToListAsync(ct))
-            .SingleOrDefault();
-
-    private static async Task SaveAsync(AppDbContext db, Room room, CancellationToken ct)
-    {
-        if (db.ChangeTracker.HasChanges())
+    /// <summary>For looking after children, or the kitchen. A teammate or the host can also do it for someone who forgot.</summary>
+    private static Task<Results<NoContent, NotFound>> BreakAsync(
+        string code, Guid id, Break input, HttpContext http, AppDbContext db, RoomState rooms, Device device, CancellationToken ct) =>
+        rooms.ChangeAsync(code, async Task<Results<NoContent, NotFound>> (room, _) =>
         {
-            room.Version++;
-            await db.SaveChangesAsync(ct);
-        }
-    }
+            var sender = await rooms.WhoAsync(room, device.Find(http), http.User, ct);
+            if (await db.Players.SingleOrDefaultAsync(p => p.RoomId == room.Id && p.Id == id && p.LeftAt == null, ct) is not { } player ||
+                (sender.Player?.Team != player.Team && !sender.IsHost))
+            {
+                return TypedResults.NotFound();
+            }
 
-    // The room was read before its players. If someone joins in between, the device sees them now and hears about
-    // the new version next time. The other order could hide a player until the next change.
-    private static async Task<RoomView> ViewOfAsync(Room room, Guid deviceId, ClaimsPrincipal user, AppDbContext db, CancellationToken ct)
-    {
-        var players = await db.Players.AsNoTracking()
-            .Where(p => p.RoomId == room.Id && p.LeftAt == null)
-            .OrderBy(p => p.JoinedAt).ThenBy(p => p.Id)
-            .ToListAsync(ct);
-        return new(
-            room.Code,
-            room.Version,
-            room.ClosesAt,
-            [.. players.Select(p => new PlayerView(p.Id, p.Name, p.Team))],
-            players.SingleOrDefault(p => p.DeviceId == deviceId)?.Id,
-            await IsHostAsync(room, user, db, ct));
-    }
+            if (player.OnBreak && !input.OnBreak)
+            {
+                // Like a newcomer: soon their turn, but not several in a row.
+                var others = await db.Players.Where(p => p.RoomId == room.Id && p.Team == player.Team && p.LeftAt == null && !p.OnBreak).ToListAsync(ct);
+                player.Acts = Math.Max(player.Acts, Play.StartingActs(others));
+            }
 
-    private static async Task<bool> IsHostAsync(Room room, ClaimsPrincipal user, AppDbContext db, CancellationToken ct) =>
-        user.FindFirstValue("sub") is { } subject && await db.Accounts.AnyAsync(a => a.Id == room.HostId && a.Subject == subject, ct);
-
-    private static string Clean(string code) => code.Trim().ToUpperInvariant();
+            player.OnBreak = input.OnBreak;
+            await rooms.SaveAsync(room, ct);
+            return TypedResults.NoContent();
+        }, () => TypedResults.NotFound(), ct);
 }
