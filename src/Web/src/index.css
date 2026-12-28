@@ -1,52 +1,59 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource-variable/baloo-thambi-2"; /* Has Tamil letters too, so film names look right on every device. */
 
 /* Follows the device's light or dark setting. */
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
 /* The whole look starts here. Change these colors and the radius to restyle every component. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --background: oklch(0.985 0.004 320);
+  --foreground: oklch(0.22 0.05 320);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.22 0.05 320);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.505 0.213 27.518); /* Darker than the shadcn default, which is too faint as text. */
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --radius: 0.625rem;
+  --popover-foreground: oklch(0.22 0.05 320);
+  --primary: oklch(0.3 0.09 320);
+  --primary-foreground: oklch(0.985 0.004 320);
+  --secondary: oklch(0.95 0.012 320);
+  --secondary-foreground: oklch(0.22 0.05 320);
+  --muted: oklch(0.95 0.012 320);
+  --muted-foreground: oklch(0.47 0.04 320);
+  --accent: oklch(0.95 0.012 320);
+  --accent-foreground: oklch(0.22 0.05 320);
+  --destructive: oklch(0.505 0.213 27.518);
+  --border: oklch(0.9 0.015 320);
+  --input: oklch(0.65 0.03 320);
+  --ring: oklch(0.6 0.1 320);
+  --radius: 0.75rem;
+
+  /* The same in light and dark, so that "red" and "blue" look the same on every phone and on the TV. White text on both. */
+  --marigold: oklch(0.82 0.165 78);
+  --stage: oklch(0.2 0.06 320);
+  --team-red: oklch(0.52 0.2 25);
+  --team-blue: oklch(0.47 0.17 258);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
+    --background: oklch(0.17 0.04 320);
+    --foreground: oklch(0.97 0.01 320);
+    --card: oklch(0.23 0.05 320);
+    --card-foreground: oklch(0.97 0.01 320);
+    --popover: oklch(0.23 0.05 320);
+    --popover-foreground: oklch(0.97 0.01 320);
+    --primary: oklch(0.82 0.165 78);
+    --primary-foreground: oklch(0.2 0.06 320);
+    --secondary: oklch(0.29 0.05 320);
+    --secondary-foreground: oklch(0.97 0.01 320);
+    --muted: oklch(0.29 0.05 320);
+    --muted-foreground: oklch(0.76 0.03 320);
+    --accent: oklch(0.29 0.05 320);
+    --accent-foreground: oklch(0.97 0.01 320);
+    --destructive: oklch(0.75 0.16 22);
+    --border: oklch(1 0 0 / 14%);
+    --input: oklch(1 0 0 / 35%);
+    --ring: oklch(0.7 0.1 320);
   }
 }
 
@@ -69,6 +76,11 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-marigold: var(--marigold);
+  --color-stage: var(--stage);
+  --color-team-red: var(--team-red);
+  --color-team-blue: var(--team-blue);
+  --font-display: "Baloo Thambi 2 Variable", system-ui, sans-serif;
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -82,6 +94,10 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
+  }
+  h1,
+  h2 {
+    @apply font-display;
   }
 }
 

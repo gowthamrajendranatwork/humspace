@@ -1,20 +1,20 @@
 diff --git a/infra/apps.bicep b/infra/apps.bicep
-index 2b528fc..d2aca95 100644
+index 109ea8a..4be6662 100644
 --- a/infra/apps.bicep
 +++ b/infra/apps.bicep
-@@ -127,6 +127,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
+@@ -154,6 +154,7 @@ resource api 'Microsoft.App/containerApps@2025-07-01' = {
            probes: probes
-           env: [
+           env: concat([
              { name: 'APP_VERSION', value: version }
 +            { name: 'PracticeFailure', value: string(environmentName == 'production') }
              { name: 'AZURE_CLIENT_ID', value: apiIdentity.properties.clientId }
              { name: 'AZURE_TOKEN_CREDENTIALS', value: 'ManagedIdentityCredential' }
              { name: 'Database__UseEntraId', value: 'true' }
 diff --git a/src/Api/Program.cs b/src/Api/Program.cs
-index 3407721..3cd7a32 100644
+index 271236c..4fb2fbc 100644
 --- a/src/Api/Program.cs
 +++ b/src/Api/Program.cs
-@@ -49,6 +49,21 @@ app.UseExceptionHandler();
+@@ -55,6 +55,21 @@ app.UseExceptionHandler();
  app.UseStatusCodePages();
  app.UseSecurity();
  
@@ -35,4 +35,4 @@ index 3407721..3cd7a32 100644
 +
  app.MapPlatformEndpoints();
  app.MapSignIn();
- app.MapNotes();
+ app.MapAccounts();

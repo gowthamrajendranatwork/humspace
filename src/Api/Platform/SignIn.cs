@@ -14,7 +14,7 @@ namespace Api.Platform;
 public record Session(bool SignedIn, string? Name);
 
 /// <summary>
-/// People sign in at Microsoft Entra, and the API then gives the browser a cookie. Scripts on the page never see a token.
+/// Hosts sign in with Google, or with Microsoft Entra until Google is set up. The API then gives the browser a cookie. Scripts on the page never see a token.
 /// Programs, such as the end-to-end tests, send an Entra token instead.
 /// </summary>
 public static class SignIn
@@ -23,6 +23,8 @@ public static class SignIn
     private const string Entra = OpenIdConnectDefaults.AuthenticationScheme;
     private const string BearerOrCookie = "BearerOrCookie";
     private const string EntraSettings = "Authentication:Schemes:OpenIdConnect";
+    public const string Google = "Google";
+    private const string GoogleSettings = "Authentication:Schemes:Google";
 
     public static void AddSignIn(this WebApplicationBuilder builder)
     {
@@ -44,8 +46,9 @@ public static class SignIn
                 o.Cookie.SecurePolicy = development ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
                 o.Cookie.HttpOnly = true;
                 o.Cookie.SameSite = SameSiteMode.Lax;
-                // A fixed end, so someone removed from Entra loses access within a working day.
-                o.ExpireTimeSpan = TimeSpan.FromHours(8);
+                // Longer than a room lasts, so the host keeps control all evening. What an account may do is read from the
+                // database each time, so switching someone off does not wait for this.
+                o.ExpireTimeSpan = TimeSpan.FromHours(24);
                 o.SlidingExpiration = false;
                 // The page decides where to send people, so answer with a status instead of a redirect.
                 o.Events.OnRedirectToLogin = c => Answer(c.Response, StatusCodes.Status401Unauthorized);
@@ -65,29 +68,27 @@ public static class SignIn
 
         authentication.AddOpenIdConnect(Entra, o =>
         {
-            o.Authority = settings["Authority"];
-            o.ClientId = settings["ClientId"];
-            o.ClientSecret = settings["ClientSecret"]; // Normally empty. See ProveIdentity.
-            o.SignInScheme = Cookie;
-            o.CallbackPath = "/auth/callback";
-            o.ResponseType = OpenIdConnectResponseType.Code;
-            o.ResponseMode = OpenIdConnectResponseMode.Query;
-            o.CorrelationCookie.SameSite = SameSiteMode.Lax;
-            o.NonceCookie.SameSite = SameSiteMode.Lax;
-            o.MapInboundClaims = false;
-            o.Prompt = "select_account"; // On a shared computer, the next person can pick their own account.
-            o.Events.OnTokenValidated = KeepOnlyWhatWeUse;
-            o.Events.OnRemoteFailure = c =>
-            {
-                c.Response.Redirect("/sign-in?failed");
-                c.HandleResponse();
-                return Task.CompletedTask;
-            };
+            Configure(o, settings, "/auth/callback");
+            // Only people in our own directory can use this, and it decides their user names.
+            o.Events.OnTokenValidated = c => KeepOnlyWhatWeUse(c, "", c.Principal!.FindFirstValue("preferred_username"));
             if (string.IsNullOrEmpty(o.ClientSecret))
             {
                 o.Events.OnAuthorizationCodeReceived = ProveIdentity;
             }
         });
+
+        var google = builder.Configuration.GetSection(GoogleSettings);
+        if (UsesGoogle(builder.Configuration))
+        {
+            authentication.AddOpenIdConnect(Google, o =>
+            {
+                Configure(o, google, "/auth/google");
+                o.Authority ??= "https://accounts.google.com";
+                o.Scope.Add("email");
+                o.Events.OnTokenValidated = c => KeepOnlyWhatWeUse(
+                    c, "google:", c.Principal!.HasClaim("email_verified", "true") ? c.Principal!.FindFirstValue("email") : null);
+            });
+        }
 
         builder.Services.AddSingleton<TokenCredential>(_ => new DefaultAzureCredential());
     }
@@ -103,11 +104,12 @@ public static class SignIn
         if (IsDevSignIn(app.Configuration, app.Environment))
         {
             auth.MapGet("/login", (string? returnUrl, string? user) => TypedResults.SignIn(
-                PrincipalFor(user ?? "dev", user ?? "Dev User"), Returning(returnUrl), Cookie));
+                PrincipalFor(user ?? "dev", user ?? "Dev User", $"{user ?? "dev"}@example.com"), Returning(returnUrl), Cookie));
         }
         else
         {
-            auth.MapGet("/login", (string? returnUrl) => TypedResults.Challenge(Returning(returnUrl), [Entra]));
+            auth.MapGet("/login", (string? returnUrl) => TypedResults.Challenge(
+                Returning(returnUrl), [UsesGoogle(app.Configuration) ? Google : Entra]));
         }
 
         auth.MapPost("/logout", SignOutHttpResult () => TypedResults.SignOut(null, [Cookie]));
@@ -115,12 +117,13 @@ public static class SignIn
     }
 
     /// <summary>
-    /// Another site can make a browser send our cookie, but it cannot add a header. So changes need one.
+    /// Another site can make a browser send our cookies, but it cannot add a header. So changes need one. Programs send
+    /// a token instead of a cookie, and no other site can do that for them.
     /// </summary>
     public static void UseForgeryProtection(this WebApplication app) => app.Use((http, next) =>
     {
         var readOnly = HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method) || HttpMethods.IsOptions(http.Request.Method);
-        if (!readOnly && http.User.Identity?.AuthenticationType == Cookie && !http.Request.Headers.ContainsKey("X-Requested-With"))
+        if (!readOnly && http.Request.Headers.Authorization.Count == 0 && !http.Request.Headers.ContainsKey("X-Requested-With"))
         {
             return Answer(http.Response, StatusCodes.Status403Forbidden);
         }
@@ -138,15 +141,39 @@ public static class SignIn
         RedirectUri = url is ['/', ..] and not ['/', '/' or '\\', ..] && !url.Any(char.IsControl) ? url : "/",
     };
 
-    private static ClaimsPrincipal PrincipalFor(string id, string? name) =>
-        new(new ClaimsIdentity([new Claim("sub", id), new Claim("name", name ?? "")], Cookie, "name", "roles"));
+    private static bool UsesGoogle(IConfiguration configuration) => !string.IsNullOrEmpty(configuration[$"{GoogleSettings}:ClientId"]);
 
-    // Entra sends more claims than we need. Every request carries the cookie, so keep it small.
-    private static Task KeepOnlyWhatWeUse(Microsoft.AspNetCore.Authentication.OpenIdConnect.TokenValidatedContext context)
+    private static void Configure(OpenIdConnectOptions o, IConfigurationSection settings, string callback)
+    {
+        o.Authority = settings["Authority"];
+        o.ClientId = settings["ClientId"];
+        o.ClientSecret = settings["ClientSecret"]; // Google needs one. Empty for Entra: see ProveIdentity.
+        o.SignInScheme = Cookie;
+        o.CallbackPath = callback;
+        o.ResponseType = OpenIdConnectResponseType.Code;
+        o.ResponseMode = OpenIdConnectResponseMode.Query;
+        o.CorrelationCookie.SameSite = SameSiteMode.Lax;
+        o.NonceCookie.SameSite = SameSiteMode.Lax;
+        o.MapInboundClaims = false;
+        o.Prompt = "select_account"; // On a shared computer, the next person can pick their own account.
+        o.Events.OnRemoteFailure = c =>
+        {
+            c.Response.Redirect("/sign-in?failed");
+            c.HandleResponse();
+            return Task.CompletedTask;
+        };
+    }
+
+    private static ClaimsPrincipal PrincipalFor(string id, string? name, string? email) =>
+        new(new ClaimsIdentity([new Claim("sub", id), new Claim("name", name ?? ""), new Claim("email", email ?? "")], Cookie, "name", "roles"));
+
+    // Providers send more claims than we need. Every request carries the cookie, so keep it small.
+    // The prefix keeps one provider's IDs apart from another's.
+    private static Task KeepOnlyWhatWeUse(Microsoft.AspNetCore.Authentication.OpenIdConnect.TokenValidatedContext context, string prefix, string? email)
     {
         var user = context.Principal!;
         var id = user.FindFirstValue("sub") ?? throw new InvalidOperationException("The identity token has no sub claim.");
-        context.Principal = PrincipalFor(id, user.FindFirstValue("name") ?? user.FindFirstValue("preferred_username"));
+        context.Principal = PrincipalFor(prefix + id, user.FindFirstValue("name") ?? email, email);
         return Task.CompletedTask;
     }
 

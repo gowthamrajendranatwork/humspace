@@ -11,6 +11,11 @@ cd "$(dirname "$0")/.."
 : "${API_IMAGE:?}" "${ANALYSIS_IMAGE:?}" "${AUTH_CLIENT_ID:?}"
 CANARY_PERCENT=${CANARY_PERCENT:-10}
 WATCH_SECONDS=${WATCH_SECONDS:-600}
+GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-} GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-} OWNER_EMAILS=${OWNER_EMAILS:-}
+if [[ -n $GOOGLE_CLIENT_ID && -z $GOOGLE_CLIENT_SECRET || -z $GOOGLE_CLIENT_ID && -n $GOOGLE_CLIENT_SECRET ]]; then
+  fail "Google sign-in needs both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. See docs/setup.md."
+  exit 1
+fi
 
 new_api=$API--$VERSION
 new_analysis=$ANALYSIS--$VERSION
@@ -71,6 +76,7 @@ say "Starting $VERSION with no user traffic"
 az deployment group create -g "$RESOURCE_GROUP" -n "apps-$VERSION" -f infra/apps.bicep -o none -p \
   prefix="$PREFIX" environmentName="$ENVIRONMENT" registryServer="$REGISTRY_SERVER" version="$VERSION" \
   apiImage="$API_IMAGE" analysisImage="$ANALYSIS_IMAGE" authClientId="$AUTH_CLIENT_ID" \
+  googleClientId="$GOOGLE_CLIENT_ID" googleClientSecret="$GOOGLE_CLIENT_SECRET" ownerEmails="$OWNER_EMAILS" \
   apiStableRevision="$old_api" analysisStableRevision="$old_analysis" customDomains="$domains"
 wait_healthy "$ANALYSIS" "$new_analysis"
 wait_healthy "$API" "$new_api"

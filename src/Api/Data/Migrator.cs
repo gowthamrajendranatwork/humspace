@@ -1,3 +1,4 @@
+using Api.Movies;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -11,6 +12,7 @@ public partial class Migrator(AppDbContext db, NpgsqlDataSource source, IConfigu
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         await db.Database.MigrateAsync(cancellationToken);
+        await MainList.LoadAsync(db, cancellationToken);
         LogMigrated(logger);
 
         var role = configuration["Database:AppRole"];

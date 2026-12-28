@@ -104,6 +104,9 @@ jobs:
           RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
           REGISTRY_SERVER: ${{ vars.REGISTRY }}.azurecr.io
           AUTH_CLIENT_ID: ${{ vars.AUTH_CLIENT_ID }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          OWNER_EMAILS: ${{ secrets.OWNER_EMAILS }}
       # GitHub's proof of identity lasts only minutes, so sign in again before asking for a new kind of token.
       - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
@@ -166,3 +169,6 @@ jobs:
           RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
           REGISTRY_SERVER: ${{ vars.REGISTRY }}.azurecr.io
           AUTH_CLIENT_ID: ${{ vars.AUTH_CLIENT_ID }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          OWNER_EMAILS: ${{ secrets.OWNER_EMAILS }}

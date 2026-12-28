@@ -1,0 +1,27 @@
+import type { Game, LastTurn, Player } from "@/lib/api"
+import { teams } from "@/lib/teams"
+
+export const rounds: Record<number, { name: string; rule: string }> = {
+  1: { name: "Warm-up", rule: "No timer. One movie each, 1 point." },
+  2: { name: "Beat the clock", rule: "Two minutes. 1 point, or 2 in the first minute." },
+}
+
+export const nameOf = (players: Player[], id: string | null) => players.find((p) => p.id === id)?.name
+
+/** What happened in the last turn, and who decided it, so that nobody can wonder. */
+export function describe(last: LastTurn) {
+  const who = last.actor ?? teams[last.team].name
+  const movie = last.title ? ` The movie was ${last.title}.` : ""
+  if (last.result === "guessed") {
+    const by = { rivals: "", clock: "", host: " Marked correct by the host.", actor: ` ${who} said so, and nobody objected.` }[last.decidedBy ?? "rivals"]
+    return `${teams[last.team].name} got it! ${last.points === 1 ? "1 point" : `${last.points} points`}.${by}${movie}`
+  }
+  if (last.result === "timeUp") {
+    return `Time is up for ${who}.${movie}`
+  }
+  return last.decidedBy === "actor" ? `${who} gave up.${movie}` : `The host skipped a turn of ${teams[last.team].name}.${movie}`
+}
+
+export function winner(game: Game) {
+  return game.red === game.blue ? "It's a draw!" : `${teams[game.red > game.blue ? "red" : "blue"].name} wins!`
+}

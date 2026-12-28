@@ -58,10 +58,28 @@ The first run prints two DNS records to add where your domain is registered. You
 - A bare `example.com` cannot have the record this needs. Redirect it to `play.example.com` where the domain is registered.
 - Delete the records when you delete the environment.
 
+### Google sign-in for hosts
+
+Without this, only members of your own Entra directory can sign in. Players and the TV never sign in.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/overview), create a project, then set up **Google Auth Platform** with the audience **External**. Ask for no scopes beyond name and email. Under **Branding**, add your own domain to the authorized domains. Until Google verifies the brand, the sign-in page shows your domain instead of the app's name.
+2. Under **Clients**, create a client of the type **Web application**. Add one redirect address for each environment, ending in `/auth/google`, for example `https://play.example.com/auth/google`. `scripts/release.sh` prints the address of staging at the end of a release.
+3. Under **Audience**, choose **Publish app**. Until then, only test users that you list can sign in.
+4. Give the values to GitHub. The two marked `secret` ask for the value, so it does not end up in your shell history:
+
+```bash
+for environment in staging production; do
+  gh variable set GOOGLE_CLIENT_ID --env $environment --body "....apps.googleusercontent.com"
+  gh secret set GOOGLE_CLIENT_SECRET --env $environment
+  gh secret set OWNER_EMAILS --env $environment      # who may open /owner, separated by commas
+done
+```
+
+They take effect with the next release.
+
 ## 4. Make it yours
 
-- Replace the notes feature in `src/Api/Notes` and `src/Web/src/screens`, and keep the owner check.
-- Replace the name FireStarter in `src/Web`.
+- `src/Api/Notes` is only an example. Remove it once no released version uses it.
 - Add a migration after each model change: `dotnet ef migrations add Name -p src/Api -o Data/Migrations`
 - No Python needed? Delete `services/analysis`, `src/Api/Analysis`, and their parts in `infra/apps.bicep`, `docker-compose.yml`, the workflows and the scripts.
 - Fill in `.github/CODEOWNERS` when someone joins you.
@@ -86,8 +104,7 @@ Each of these is on the checklist. Decide on them before launch.
 | Missing | Why | When to add it |
 | --- | --- | --- |
 | Web application firewall | Azure Front Door Premium has a $330 monthly base fee | Before a public launch, or when you hold sensitive data |
-| Customer sign-up | People sign in with your own Entra tenant, so only its members can | Before outside users need accounts. Entra External ID fits. Change the `Authentication__` settings, and set `Authentication__Schemes__OpenIdConnect__ClientSecret` from Key Vault, because a managed identity cannot vouch for an app in another tenant |
 | Fixed outbound address and outbound filtering | Needs NAT Gateway or Azure Firewall | When a partner needs your address, or data rules require it |
 | Private access to the image registry | Needs the Premium registry. Today it is reachable but accepts only approved identities | With health or payment data |
 | Standby database | Roughly doubles the database cost | Set `highAvailability = true` when downtime costs more |
-| Key Vault | The app has no passwords or keys to store: every connection uses an identity | When a third party gives you an API key |
+| Key Vault | The Google secret is the only one. It is an encrypted secret in GitHub and in the Container App | When there are more, or when several apps share one |
