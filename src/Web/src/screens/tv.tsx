@@ -2,12 +2,14 @@ import { useQuery } from "@tanstack/react-query"
 import { QRCodeSVG } from "qrcode.react"
 import { useParams } from "react-router"
 
+import { SoundButton } from "@/components/sound-button"
 import { TvGame } from "@/components/tv-game"
 import { RoomGone } from "@/components/room-gone"
 import { Reconnecting, RoomLoading } from "@/components/room-loading"
 import { hasStatus, roomQuery, type Player, type Team } from "@/lib/api"
 import { teamIds, teams } from "@/lib/teams"
 import { useScreenOn } from "@/lib/use-screen-on"
+import { useRoomSounds } from "@/lib/use-sounds"
 import { cn } from "@/lib/utils"
 
 /** View only. It never shows a movie, because everyone can see it. */
@@ -15,6 +17,7 @@ export function Component() {
   const code = useParams().code!.toUpperCase()
   const query = useQuery(roomQuery(code))
   useScreenOn()
+  useRoomSounds(query.data)
 
   if (!query.data) {
     return (
@@ -51,6 +54,9 @@ export function Component() {
           or open {window.location.host} and type{" "}
           <strong className="font-display text-[1.5em] leading-none font-extrabold tracking-[0.15em] text-marigold">{code}</strong>
         </p>
+        <div className="text-[max(0.875rem,2.4vmin)]">
+          <SoundButton />
+        </div>
       </header>
       {/* One code at each edge of the screen, so that a camera sees only one of them. */}
       <div className="grid flex-1 gap-[2vmin] landscape:grid-cols-2">

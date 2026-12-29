@@ -1,7 +1,9 @@
+import { SoundButton } from "@/components/sound-button"
 import type { Game, Player, Room, Turn } from "@/lib/api"
 import { describe, nameOf, rounds, winner } from "@/lib/game-text"
 import { teamIds, teams } from "@/lib/teams"
 import { formatClock, useClock } from "@/lib/use-clock"
+import { useTurnSounds } from "@/lib/use-sounds"
 import { cn } from "@/lib/utils"
 
 /** The big screen during and after a game. The server never sends it the movie of a running turn. */
@@ -33,6 +35,7 @@ export function TvGame({ room, game }: { room: Room; game: Game }) {
 
       <footer className="flex flex-wrap justify-between gap-x-8 px-[2vmin] text-[max(0.875rem,2.8vmin)] text-white/80">
         <p>{game.ended ? "The host can start another game" : `${rounds[game.round]?.name}, turn ${game.turnInRound} of ${game.turnsPerTeam * 2}`}</p>
+        <SoundButton />
         <p>
           Join late: {window.location.host}, code <strong className="font-display tracking-[0.1em] text-marigold">{room.code}</strong>
         </p>
@@ -43,6 +46,7 @@ export function TvGame({ room, game }: { room: Room; game: Game }) {
 
 function CurrentTurn({ turn, players, receivedAt }: { turn: Turn; players: Player[]; receivedAt: number }) {
   const clock = useClock(turn, receivedAt)
+  useTurnSounds(turn.stage === "acting", clock.left)
   const actor = nameOf(players, turn.actorId)
   const team = teams[turn.team].name
   const started = turn.stage !== "ready" && turn.stage !== "shown"

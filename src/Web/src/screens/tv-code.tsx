@@ -1,7 +1,9 @@
+import { useSpeaker } from "@/lib/use-sounds"
 import { RoomCodeForm } from "@/components/room-code-form"
 
 /** The TV never signs in. It shows only what the whole room may see. */
 export function Component() {
+  useSpeaker()
   return (
     <main className="mx-auto grid min-h-dvh max-w-xl content-center gap-8 p-6">
       <title>The big screen · Humspace</title>
