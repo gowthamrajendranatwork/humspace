@@ -72,6 +72,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await tv.getByLabel("Room code").fill(code.toLowerCase())
     await tv.getByRole("button", { name: "Go" }).click()
     await expect(tv.getByRole("img", { name: /Code to join/ })).toHaveCount(2)
+    await expect(tv.getByRole("button", { name: "Sound is on" })).toBeVisible() // Typing the code allowed it.
 
     await host.getByLabel("Your name").fill("Ravi")
     await host.getByRole("radio", { name: "Blue" }).check()
