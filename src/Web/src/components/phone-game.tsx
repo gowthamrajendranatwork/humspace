@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react"
 
+import { GiveTurn } from "@/components/give-turn"
 import { HostControls } from "@/components/host-controls"
 import { Score } from "@/components/score"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { api, type Game, type Move, type Player, type Room, type SendMove, type Turn } from "@/lib/api"
 import { describe, nameOf, rounds } from "@/lib/game-text"
 import { teams } from "@/lib/teams"
@@ -75,13 +75,13 @@ function Actor({ turn, act, busy, objectSeconds, teammates }: RoleProps & { team
           <Big onClick={() => act("show")} disabled={busy}>
             Show my movie
           </Big>
-          {teammates.length > 0 && <GiveTurn act={act} players={teammates} label="Let someone else act" />}
+          {teammates.length > 0 && <GiveTurn className={cn("h-11 w-full", quiet)} act={act} players={teammates} label="Let someone else act" />}
         </>
       )
     case "shown":
       return (
         <>
-          <Movie title={turn.title} />
+          <Movie turn={turn} />
           <p>Take your time. The clock starts when you tap Start.</p>
           <Big onClick={() => act("start")} disabled={busy}>
             Start
@@ -96,21 +96,21 @@ function Actor({ turn, act, busy, objectSeconds, teammates }: RoleProps & { team
     case "claimed":
       return (
         <>
-          <Movie title={turn.title} />
+          <Movie turn={turn} />
           <p role="status">The other team can object for {objectSeconds} more seconds.</p>
         </>
       )
     case "paused":
       return (
         <>
-          <Movie title={turn.title} />
+          <Movie turn={turn} />
           <Paused />
         </>
       )
     default:
       return (
         <>
-          <Movie title={turn.title} />
+          <Movie turn={turn} />
           <JustDealt key={turn.movieId} turn={turn}>
             {(tooSoon) => (
               <>
@@ -142,7 +142,7 @@ function Guesser({ turn, actor, act, objectSeconds, me, teammates }: RoleProps &
           <Heading>{turn.actorId ? `${actor} acts next` : "Who acts next?"}</Heading>
           <p>You guess. Say the movie out loud.</p>
           <Small onClick={() => act("giveTo", me.id)}>I'll act instead</Small>
-          {teammates.length > 1 && <GiveTurn act={act} players={teammates.filter((p) => p.id !== me.id)} label="Choose someone else" />}
+          {teammates.length > 1 && <GiveTurn className={cn("h-11 w-full", quiet)} act={act} players={teammates.filter((p) => p.id !== me.id)} label="Choose someone else" />}
         </>
       )
     case "shown":
@@ -179,7 +179,7 @@ function Referee({ turn, actor, act, busy, objectSeconds }: RoleProps) {
     case "claimed":
       return (
         <>
-          <Movie title={turn.title} />
+          <Movie turn={turn} />
           <p role="status">
             {actor} says they got it. It counts in {objectSeconds} seconds.
           </p>
@@ -194,7 +194,7 @@ function Referee({ turn, actor, act, busy, objectSeconds }: RoleProps) {
     default:
       return (
         <>
-          <Movie title={turn.title} />
+          <Movie turn={turn} />
           {turn.stage === "paused" && <Paused />}
           <p>Don't say it. Tap when you hear {teams[turn.team].name} say it.</p>
           <JustDealt key={turn.movieId} turn={turn}>
@@ -222,39 +222,6 @@ function JustDealt({ turn, children }: { turn: Turn; children: (tooSoon: boolean
   return children(tooSoon)
 }
 
-/** Anyone on the team can hand the turn to a player who is there. */
-function GiveTurn({ act, players, label }: { act: Do; players: Player[]; label: string }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button size="lg" variant="outline" className={cn("w-full", quiet)} />}>{label}</DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Who acts?</DialogTitle>
-        </DialogHeader>
-        <ul className="space-y-2">
-          {players.map((player) => (
-            <li key={player.id}>
-              <Button
-                size="lg"
-                variant="outline"
-                className="w-full"
-                onClick={() => {
-                  act("giveTo", player.id)
-                  setOpen(false)
-                }}
-              >
-                {player.name}
-                {player.onBreak && " (on a break)"}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 const quiet = "border-white/60 bg-transparent text-white hover:bg-white/15 hover:text-white dark:border-white/60 dark:bg-transparent dark:hover:bg-white/15"
 
 type ActionProps = { onClick: () => void; disabled?: boolean; children: ReactNode }
@@ -263,8 +230,27 @@ const Big = (props: ActionProps) => <Button {...props} className="h-24 w-full ro
 const Small = (props: ActionProps) => <Button {...props} size="lg" variant="outline" className={cn("w-full", quiet)} />
 const Heading = ({ children }: { children: ReactNode }) => <h2 className="text-3xl leading-tight font-extrabold break-words">{children}</h2>
 const Paused = () => <Heading>The host paused the game</Heading>
-const Movie = ({ title }: { title: string | null }) => (
-  <h2 lang="ta" className="text-5xl leading-tight font-extrabold break-words">
-    {title}
-  </h2>
-)
+
+const lettersKey = "english-letters"
+
+/** In Tamil script. Who can't read it turns on the English letters, and this phone remembers that. */
+function Movie({ turn }: { turn: Turn }) {
+  const [letters, setLetters] = useState(() => localStorage.getItem(lettersKey) === "on")
+  const toggle = () => {
+    localStorage.setItem(lettersKey, letters ? "off" : "on")
+    setLetters(!letters)
+  }
+  return (
+    <div className="space-y-2">
+      <h2 lang="ta" className="text-5xl leading-tight font-extrabold break-words">
+        {turn.title}
+      </h2>
+      {turn.letters && letters && <p className="text-2xl font-semibold break-words">{turn.letters}</p>}
+      {turn.letters && (
+        <button type="button" onClick={toggle} className="min-h-11 rounded-lg underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-white">
+          {letters ? "Hide English letters" : "Show in English letters"}
+        </button>
+      )}
+    </div>
+  )
+}

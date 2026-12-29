@@ -21,6 +21,8 @@ export type Turn = {
   movieId: string | null
   /** Only for a phone that may see it. */
   title: string | null
+  /** The same title in English letters. A movie that someone typed has none. */
+  letters: string | null
   canSwap: boolean
   /** Rapid fire: the actor gets one movie after another. */
   manyMovies: boolean

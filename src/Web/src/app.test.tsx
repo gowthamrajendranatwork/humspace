@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
 
@@ -30,6 +30,7 @@ const turn: Turn = {
   objectMs: null,
   movieId: null,
   title: null,
+  letters: null,
   canSwap: false,
   manyMovies: false,
   passesLeft: 0,
@@ -608,4 +609,30 @@ test("the first page leads to the privacy page", async () => {
   expect(await screen.findByRole("heading", { name: "Privacy", level: 1 })).toBeVisible()
   expect(screen.getByText(/You need no account/)).toBeVisible()
   expect(screen.getByRole("link", { name: /@/ })).toHaveAttribute("href", expect.stringMatching(/^mailto:/))
+})
+
+test("a phone can show the English letters, and remembers it", async () => {
+  const user = userEvent.setup()
+  localStorage.clear()
+  const answers = { "GET /auth/session": signedOut, [`GET ${url}`]: { body: during({ ...acting, title: "கில்லி", letters: "Ghilli" }, { me: "2" }) } }
+  renderApp("/room/KMTR", answers)
+  const show = await screen.findByRole("button", { name: "Show in English letters" })
+  expect(screen.queryByText("Ghilli")).not.toBeInTheDocument()
+  await user.click(show)
+  expect(screen.getByText("Ghilli")).toBeVisible()
+  cleanup()
+  renderApp("/room/KMTR", answers)
+  await user.click(await screen.findByRole("button", { name: "Hide English letters" }))
+  expect(screen.queryByText("Ghilli")).not.toBeInTheDocument()
+})
+
+test("the host hands a turn to another player", async () => {
+  const user = userEvent.setup()
+  const players = [...room.players, { id: "3", name: "Mala", team: "red", onBreak: false }] as RoomView["players"]
+  const body = during(acting, { isHost: true, players })
+  const { calls } = renderApp("/room/KMTR", { "GET /auth/session": signedIn, [`GET ${url}`]: { body }, [`POST ${moves}`]: { body } })
+  await user.click(await screen.findByText("Host controls"))
+  await user.click(screen.getByRole("button", { name: "Change the actor" }))
+  await user.click(await screen.findByRole("button", { name: "Mala" }))
+  await waitFor(() => expect(sentTo(calls, "POST", moves)).toEqual([{ move: "giveTo", movieId: "m1", playerId: "3" }]))
 })

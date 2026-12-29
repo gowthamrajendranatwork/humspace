@@ -118,7 +118,7 @@ public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accou
             sender.Player?.Id,
             sender.IsHost,
             sender.IsHost ? await GamesLeftAsync(room.HostId, user, ct) : null,
-            play is null ? null : GameView.For(play, sender, await ActorNameAsync(play, ct), clock.GetUtcNow()),
+            play is null ? null : GameView.For(play, sender, await ActorNameAsync(play, ct), await LettersAsync(play, ct), clock.GetUtcNow()),
             await QueueAsync(room, sender, ct));
     }
 
@@ -227,6 +227,10 @@ public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accou
         db.TurnMovies.AddRange(changed.Movies.Where(m => db.Entry(m).State == EntityState.Detached));
         db.Turns.RemoveRange(db.Turns.Local.Where(t => t.GameId == changed.Game.Id).Except(changed.Turns).ToList());
     }
+
+    /// <summary>A movie that someone typed has none. GameView decides who gets to see them.</summary>
+    private async Task<string?> LettersAsync(Play shown, CancellationToken ct) =>
+        shown.Movie?.MovieId is { } id ? await db.Movies.Where(m => m.Id == id && m.Letters != "").Select(m => m.Letters).SingleOrDefaultAsync(ct) : null;
 
     /// <summary>The last actor may have left the room since.</summary>
     private async Task<string?> ActorNameAsync(Play shown, CancellationToken ct) =>

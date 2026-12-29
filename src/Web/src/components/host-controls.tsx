@@ -1,10 +1,11 @@
+import { GiveTurn } from "@/components/give-turn"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { api, type Game, type GameSettings, type Move, type Room, type SendMove, type Turn } from "@/lib/api"
 import { useRoomChange } from "@/lib/use-room-change"
 
 /** The host can always move the game on. The big screen says so, because the host is also playing. */
-export function HostControls({ room, game, turn, act }: { room: Room; game: Game; turn: Turn; act: (move: Move) => void }) {
+export function HostControls({ room, game, turn, act }: { room: Room; game: Game; turn: Turn; act: (move: Move, playerId?: string) => void }) {
   const change = useRoomChange(room.code, (settings: GameSettings) => api.changeGame(room.code, settings))
   const send = useRoomChange(room.code, (input: SendMove) => api.move(room.code, input))
   const end = useRoomChange(room.code, () => api.endGame(room.code))
@@ -14,6 +15,7 @@ export function HostControls({ room, game, turn, act }: { room: Room; game: Game
     : game.last?.canUndo
       ? { turnId: game.last.turnId, movieId: game.last.manyMovies ? game.last.movies.findLast((m) => m.guessed)?.id : undefined }
       : null
+  const others = room.players.filter((p) => p.team === turn.team && p.id !== turn.actorId)
   const started = turn.stage === "acting" || turn.stage === "paused" || turn.stage === "claimed"
 
   return (
@@ -36,6 +38,7 @@ export function HostControls({ room, game, turn, act }: { room: Room; game: Game
         <Button variant="outline" onClick={() => send.mutate({ move: "skip", turnId: turn.id })}>
           Skip this turn
         </Button>
+        {others.length > 0 && <GiveTurn act={act} players={others} label="Change the actor" />}
         {wrong && (
           <Button variant="outline" onClick={() => send.mutate({ move: "undo", ...wrong })}>
             {wrong.movieId ? "Take back last point" : "Undo last result"}

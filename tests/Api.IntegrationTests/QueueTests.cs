@@ -82,11 +82,11 @@ public class QueueTests(ApiFixture api)
         var turn = (await StartAsync(party, 1)).Game!.Turn!;
         var actor = await ActorAsync(party);
         turn = (await DoAsync(party, actor, Move.Show, turn)).Game!.Turn!;
-        Assert.Equal(typed, turn.Title);
+        Assert.Equal((typed, null), (turn.Title, turn.Letters));
         Assert.Empty((await SeeAsync(party, party.Blue)).Queue);
 
         turn = (await DoAsync(party, actor, Move.Swap, turn)).Game!.Turn!;
-        Assert.Contains(await ListAsync(actor), m => m.Title == turn.Title);
+        Assert.Contains(await ListAsync(actor), m => m.Title == turn.Title && m.Letters == turn.Letters);
         Assert.Equal(["Red wrote this"], (await SeeAsync(party, party.Red)).Queue.Select(q => q.Title));
     }
 

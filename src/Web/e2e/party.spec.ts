@@ -169,6 +169,7 @@ test("a whole game: two rounds, a bonus, an objection, an undo, and play again",
   await expect(tv.getByText("Asha acts next for Red")).toBeVisible()
   await act(asha, ravi)
   await expect(tv.getByText(/\d:\d\d/)).toHaveCount(0)
+  await ravi.getByRole("button", { name: "Show in English letters" }).click()
   await expectAccessible(ravi)
   await ravi.getByRole("button", { name: "Got it" }).click()
   await expect(tv.getByText("Red got it! 1 point.")).toBeVisible()

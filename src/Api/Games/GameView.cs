@@ -16,9 +16,10 @@ public enum Stage
     Claimed,
 }
 
+/// <param name="Letters">The title in English letters, for a phone that may see it and whose owner reads no Tamil.</param>
 public record TurnView(
     Guid Id, Team Team, Guid? ActorId, Stage Stage, int? Seconds, int BonusSeconds, int UsedMs, int? ObjectMs, Guid? MovieId, string? Title, bool CanSwap,
-    bool ManyMovies, int PassesLeft, int Guessed, Guid? LastGuessedId);
+    bool ManyMovies, int PassesLeft, int Guessed, Guid? LastGuessedId, string? Letters);
 
 public record PlayedMovie(Guid Id, string Title, bool Guessed);
 
@@ -30,7 +31,7 @@ public record GameView(
     Guid Id, bool Ended, IReadOnlyList<int> Rounds, int Round, int TurnsPerTeam, int TurnInRound, bool TimersOff, int Red, int Blue, TurnView? Turn, LastTurnView? Last)
 {
     /// <summary>The one place that decides who may see the movie.</summary>
-    public static GameView For(Play play, Sender sender, string? lastActor, DateTimeOffset now)
+    public static GameView For(Play play, Sender sender, string? lastActor, string? letters, DateTimeOffset now)
     {
         var game = play.Game;
         var turn = play.Turn;
@@ -44,11 +45,11 @@ public record GameView(
             game.TimersOff,
             play.Score(Team.Red),
             play.Score(Team.Blue),
-            turn is null ? null : ViewOf(play, turn, sender, now),
+            turn is null ? null : ViewOf(play, turn, sender, letters, now),
             play.LastTurn is { } last ? ViewOf(play, last, lastActor) : null);
     }
 
-    private static TurnView ViewOf(Play play, Turn turn, Sender sender, DateTimeOffset now)
+    private static TurnView ViewOf(Play play, Turn turn, Sender sender, string? letters, DateTimeOffset now)
     {
         var movie = play.Movie;
         var stage = turn switch
@@ -78,7 +79,8 @@ public record GameView(
             round.ManyMovies,
             play.PassesLeft,
             play.Movies.Count(m => m.TurnId == turn.Id && m.Result == Result.Guessed),
-            play.Movies.LastOrDefault(m => m.TurnId == turn.Id && m.Result == Result.Guessed)?.Id);
+            play.Movies.LastOrDefault(m => m.TurnId == turn.Id && m.Result == Result.Guessed)?.Id,
+            isActor || isReferee ? letters : null);
     }
 
     private static LastTurnView ViewOf(Play play, Turn last, string? actor)
