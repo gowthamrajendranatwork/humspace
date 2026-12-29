@@ -66,6 +66,21 @@ public class PlayTests
         Assert.NotNull(play.Game.EndedAt);
     }
 
+    [Fact]
+    public void The_next_actor_is_announced_a_turn_before()
+    {
+        StartGame(1, 2);
+        while (play.Turn is { } turn)
+        {
+            var announced = See(Tv).NextActorId;
+            Assert.Equal(announced, See(Tv).NextActorId);
+            Act();
+            Do(Move.GotIt, Rival);
+            Assert.Equal(announced, play.Turn?.ActorId); // Also from one round to the next, and nobody after the last turn.
+            Assert.NotEqual(turn.ActorId, announced);
+        }
+    }
+
     [Theory]
     [InlineData(59, 2)]
     [InlineData(61, 1)]

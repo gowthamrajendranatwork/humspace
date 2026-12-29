@@ -1,6 +1,6 @@
 import { Form } from "@base-ui/react/form"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useRef } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -11,53 +11,67 @@ import { cn } from "@/lib/utils"
 
 type Props = {
   code: string
-  /** Set when the player scanned one team's code. Without it, the form asks. */
-  team?: Team
   player?: Player
+  playing: boolean
   onJoined?: () => void
 }
 
-/** Joins the room, or changes a player's name or team. Sending it twice is safe. */
-export function JoinForm({ code, team: scanned, player, onJoined }: Props) {
-  const [team, setTeam] = useState(scanned ?? player?.team)
+/** Type a name, tap a team, and you are in. A player who has joined can change both. Sending it twice is safe. */
+export function JoinForm({ code, player, playing, onJoined }: Props) {
   const join = useJoin(code, onJoined)
+  const form = useRef<HTMLFormElement>(null)
+  // Enter in the name field sends the form too, without a team. A newcomer has to choose one.
+  const tapped = useRef(player?.team)
+  const send = (team: Team) => {
+    tapped.current = team
+    form.current?.requestSubmit()
+    tapped.current = player?.team
+  }
 
   return (
-    <Form<{ name: string }> className="space-y-5" onFormSubmit={({ name }) => team && join.mutate({ name: name.trim(), team })}>
+    <Form<{ name: string }> ref={form} className="space-y-5" onFormSubmit={({ name }) => tapped.current && join.mutate({ name: name.trim(), team: tapped.current })}>
       <Field name="name">
         <FieldLabel>Your name</FieldLabel>
-        <Input required maxLength={20} pattern=".*\S.*" autoComplete="given-name" defaultValue={player?.name} />
+        <Input required maxLength={20} pattern=".*\S.*" autoComplete="given-name" defaultValue={player?.name} className="h-14 text-xl" />
         <FieldError>Type a name, so your team knows it is you.</FieldError>
       </Field>
-      {!scanned && (
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Your team</legend>
+      <JoinProblem error={join.error} />
+      {player ? (
+        <div className="space-y-2">
+          <Button size="lg" className="w-full" disabled={join.isPending} onClick={() => send(player.team)}>
+            Save
+          </Button>
+          {teamIds
+            .filter((id) => id !== player.team)
+            .map((id) => (
+              <Button key={id} variant="link" className="w-full" disabled={join.isPending} onClick={() => send(id)}>
+                Move to {teams[id].name}
+              </Button>
+            ))}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="font-medium">{playing ? "Tap your team and play along" : "Tap your team"}</p>
           <div className="grid grid-cols-2 gap-3">
             {teamIds.map((id) => (
-              <label
+              <Button
                 key={id}
-                className={cn(
-                  "flex h-14 cursor-pointer items-center justify-center gap-2 rounded-xl text-lg font-semibold has-focus-visible:ring-3 has-focus-visible:ring-ring",
-                  teams[id].className,
-                  "has-checked:outline-3 has-checked:outline-offset-2 has-checked:outline-foreground",
-                )}
+                aria-label={`Join ${teams[id].name}`}
+                className={cn("h-28 rounded-3xl font-display text-4xl font-extrabold hover:opacity-90", teams[id].className)}
+                disabled={join.isPending}
+                onClick={() => send(id)}
               >
-                <input type="radio" name="team" value={id} required checked={team === id} onChange={() => setTeam(id)} className="size-4 accent-white" />
                 {teams[id].name}
-              </label>
+              </Button>
             ))}
           </div>
-        </fieldset>
+        </div>
       )}
-      <JoinProblem error={join.error} />
-      <Button type="submit" size="lg" disabled={join.isPending} className={cn("w-full", team && teams[team].className)}>
-        {join.isPending ? "One moment…" : player ? "Save" : team ? `Join the ${teams[team].name} team` : "Join"}
-      </Button>
     </Form>
   )
 }
 
-export function useJoin(code: string, onJoined?: () => void) {
+function useJoin(code: string, onJoined?: () => void) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (input: Join) => api.join(code, input),
@@ -68,14 +82,14 @@ export function useJoin(code: string, onJoined?: () => void) {
   })
 }
 
-export function JoinProblem({ error }: { error: Error | null }) {
+function JoinProblem({ error }: { error: Error | null }) {
   if (!error) {
     return null
   }
   return (
     <p role="alert" className="text-destructive">
       {hasStatus(error, 409)
-        ? "Teams stay the same during a game, and a room holds 30 players. Try your own team's code."
+        ? "Teams stay the same during a game, and a room holds 30 players."
         : hasStatus(error, 404)
           ? "This room has closed. Ask your host for a new code."
           : "That did not work. Please try again."}

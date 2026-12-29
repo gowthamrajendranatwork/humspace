@@ -101,8 +101,53 @@
   }
 }
 
+/* The big screen. */
+.spotlight {
+  position: absolute;
+  top: -20vmin;
+  width: 60vmin;
+  height: 150vmin;
+  transform-origin: top center;
+  background: linear-gradient(oklch(1 0 0 / 16%), transparent 85%);
+  clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
+  animation: sweep 14s ease-in-out infinite alternate;
+}
+@keyframes sweep {
+  from { transform: rotate(-28deg); }
+  to { transform: rotate(28deg); }
+}
+@keyframes drift {
+  from { transform: translateY(-2vmin) rotate(-8deg); }
+  to { transform: translateY(2vmin) rotate(8deg); }
+}
+@keyframes pop {
+  0% { transform: scale(0.3); opacity: 0; }
+  70% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes bump {
+  40% { transform: scale(1.35); }
+}
+@keyframes heartbeat {
+  50% { transform: scale(1.07); }
+}
+@keyframes ring {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes fly {
+  0% { transform: none; opacity: 0; }
+  1%, 80% { opacity: 1; }
+  100% { transform: translate(var(--to), -40vh) scale(0.3); opacity: 0; }
+}
+@keyframes confetti {
+  0% { transform: none; opacity: 1; }
+  100% { transform: translate(var(--sway), 110vh) rotate(720deg); opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
+    animation-iteration-count: 1 !important;
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }

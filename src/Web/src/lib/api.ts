@@ -60,6 +60,8 @@ export type Game = {
   blue: number
   turn: Turn | null
   last: LastTurn | null
+  /** Who acts for the other team after this turn. The version before does not send it. */
+  nextActorId?: string | null
 }
 export type RoomView = {
   code: string

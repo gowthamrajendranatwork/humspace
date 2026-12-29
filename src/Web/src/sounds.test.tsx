@@ -18,7 +18,8 @@ test.each([
   ["join", room, { ...room, players: [...room.players, { id: "2" }] }],
   ["start", during({ stage: "shown" }), during({ stage: "acting" })],
   [null, during({ stage: "paused" }), during({ stage: "acting" })],
-  ["claimed", during({ stage: "acting" }), during({ stage: "claimed" })],
+  [null, during({ stage: "acting" }), during({ stage: "claimed" })],
+  ["intro", room, during({})],
   ["missed", during({ stage: "claimed" }), during({ stage: "acting" })],
   ["missed", during({ stage: "acting" }), during({ stage: "acting", passesLeft: 1 })],
   ["point", during({ stage: "claimed" }), during({ stage: "acting", guessed: 1 })],
@@ -28,7 +29,8 @@ test.each([
   ["timeUp", during({ stage: "acting" }), next({ result: "timeUp" })],
   ["missed", during({ stage: "acting" }), next({ result: "skipped" })],
   [null, next({ result: "guessed" }), during({ stage: "paused" })],
-  ["winner", during({ stage: "acting" }), { ...room, game: { ...game, ended: true, turn: null } }],
+  ["timeUp", during({ stage: "acting" }), { ...room, game: { ...game, ended: true, turn: null, last: { turnId: "t1", result: "timeUp" } } }],
+  [null, during({ stage: "acting" }), { ...room, game: { ...game, ended: true, turn: null } }],
   [null, during({ stage: "acting" }), during({ stage: "acting", usedMs: 5000 })],
 ] as [string | null, Room, Room][])("%s is played at the right moment", (sound, before, now) => {
   expect(soundFor(before, now)).toBe(sound)
@@ -51,6 +53,7 @@ class QuietContext extends EventTarget {
     const change = { value: 0, setValueAtTime: vi.fn<() => void>(), exponentialRampToValueAtTime: vi.fn<() => void>() }
     return {
       frequency: change,
+      Q: change,
       gain: change,
       connect: (to: unknown) => to,
       disconnect: vi.fn<() => void>(),
@@ -92,4 +95,7 @@ test("the TV stays silent until someone touches it, then plays, and can be switc
     speaker.play(name)
     expect(QuietContext.started).toBeGreaterThan(count)
   }
+  const count = QuietContext.started
+  speaker.startRoll(5)()
+  expect(QuietContext.started).toBeGreaterThan(count)
 })

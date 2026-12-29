@@ -28,7 +28,7 @@ public record PlayedMovie(Guid Id, string Title, bool Guessed);
 public record LastTurnView(Guid TurnId, Team Team, string? Actor, Result? Result, Decider? DecidedBy, int Points, string? Title, bool CanUndo, bool ManyMovies, IReadOnlyList<PlayedMovie> Movies);
 
 public record GameView(
-    Guid Id, bool Ended, IReadOnlyList<int> Rounds, int Round, int TurnsPerTeam, int TurnInRound, bool TimersOff, int Red, int Blue, TurnView? Turn, LastTurnView? Last)
+    Guid Id, bool Ended, IReadOnlyList<int> Rounds, int Round, int TurnsPerTeam, int TurnInRound, bool TimersOff, int Red, int Blue, TurnView? Turn, LastTurnView? Last, Guid? NextActorId)
 {
     /// <summary>The one place that decides who may see the movie.</summary>
     public static GameView For(Play play, Sender sender, string? lastActor, string? letters, DateTimeOffset now)
@@ -46,7 +46,8 @@ public record GameView(
             play.Score(Team.Red),
             play.Score(Team.Blue),
             turn is null ? null : ViewOf(play, turn, sender, letters, now),
-            play.LastTurn is { } last ? ViewOf(play, last, lastActor) : null);
+            play.LastTurn is { } last ? ViewOf(play, last, lastActor) : null,
+            play.NextActor?.Id);
     }
 
     private static TurnView ViewOf(Play play, Turn turn, Sender sender, string? letters, DateTimeOffset now)

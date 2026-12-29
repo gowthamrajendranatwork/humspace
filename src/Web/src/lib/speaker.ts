@@ -1,4 +1,4 @@
-import { beat, sounds, stepsInABar, type Sound } from "@/lib/sounds"
+import { beat, roll, sounds, stepsInABar, type Sound } from "@/lib/sounds"
 
 const key = "sound"
 
@@ -54,6 +54,17 @@ export const speaker = {
     if (context && out && speaker.state() === "on") {
       sounds[sound]({ ctx: context, out, at: context.currentTime + 0.02 })
     }
+  },
+
+  /** A drum roll that the returned function cuts off, because someone objected. */
+  startRoll(seconds: number) {
+    if (!context || !out || speaker.state() !== "on") {
+      return () => undefined
+    }
+    const volume = context.createGain()
+    volume.connect(out)
+    roll({ ctx: context, out: volume, at: context.currentTime + 0.02 }, seconds)
+    return () => volume.disconnect()
   },
 
   /** Plays the rhythm until the returned function is called. */

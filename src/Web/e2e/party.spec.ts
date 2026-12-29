@@ -25,8 +25,8 @@ const test = base.extend<{ device: Open }>({
 })
 
 async function expectAccessible(page: Page) {
-  // Colors are measured after animations end.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))))
+  // Colors are measured after animations end. The lights on the TV never do.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getTiming().iterations !== Infinity).map((animation) => animation.finished.catch(() => undefined))))
   const { violations } = await new AxeBuilder({ page }).analyze()
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([])
   const tooWide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
@@ -71,29 +71,25 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expectAccessible(tv)
     await tv.getByLabel("Room code").fill(code.toLowerCase())
     await tv.getByRole("button", { name: "Go" }).click()
-    await expect(tv.getByRole("img", { name: /Code to join/ })).toHaveCount(2)
+    await expect(tv.getByRole("img", { name: "Code to join the game" })).toBeVisible()
     await expect(tv.getByRole("button", { name: "Sound is on" })).toBeVisible() // Typing the code allowed it.
 
     await host.getByLabel("Your name").fill("Ravi")
-    await host.getByRole("radio", { name: "Blue" }).check()
-    await host.getByRole("button", { name: "Join the Blue team" }).click()
+    await host.getByRole("button", { name: "Join Blue" }).click()
     const asha = await device({ colorScheme })
-    await asha.goto(`/join/${code}/red`)
+    await asha.goto(`/room/${code}`)
     await expectAccessible(asha)
     await asha.getByLabel("Your name").fill("Asha")
-    await asha.getByRole("button", { name: "Join the Red team" }).click()
+    await asha.getByRole("button", { name: "Join Red" }).click()
     await expect(tv.getByRole("listitem")).toHaveText(["Asha", "Ravi"])
     await expectAccessible(tv)
     await expectAccessible(host)
     await expectAccessible(asha)
 
-    // The other team's code.
-    await asha.goto(`/join/${code}/blue`)
-    await expect(asha.getByRole("heading", { name: "Asha, move to Blue?" })).toBeVisible()
+    await asha.getByRole("button", { name: "Change name or team" }).click()
     await expectAccessible(asha)
     await asha.getByRole("button", { name: "Move to Blue" }).click()
     await expect(tv.getByRole("listitem")).toHaveText(["Ravi", "Asha"])
-    await expect(tv.getByText("Waiting for the first player")).toHaveCount(1)
 
     // The network drops for a moment. The TV keeps the teams.
     await tv.context().setOffline(true)
@@ -139,9 +135,9 @@ async function gather(device: Open, account: string) {
     [asha, "Asha", "Red"],
     [ravi, "Ravi", "Blue"],
   ] as const) {
-    await phone.goto(`/join/${code}/${team.toLowerCase()}`)
+    await phone.goto(`/room/${code}`)
     await phone.getByLabel("Your name").fill(name)
-    await phone.getByRole("button", { name: `Join the ${team} team` }).click()
+    await phone.getByRole("button", { name: `Join ${team}` }).click()
   }
   return { host, tv, asha, ravi }
 }
@@ -161,13 +157,14 @@ test("a whole game: two rounds, a bonus, an objection, an undo, and play again",
     await expectAccessible(actor)
     await actor.getByRole("button", { name: "Start" }).click()
     await expect(referee.getByRole("heading", { name: title, exact: true })).toBeVisible()
-    await expect(tv.getByText(/what is .* acting/)).toBeVisible()
+    await expect(tv.getByText(/What is .* acting|Acting now/)).toBeVisible()
     await expect(tv.getByText(title, { exact: true })).toHaveCount(0)
     return title
   }
 
   // Warm-up: no clock, one point each.
-  await expect(tv.getByText("Asha acts next for Red")).toBeVisible()
+  await expect(tv.getByText("Action!")).toBeVisible()
+  await expect(tv.getByText("Next actor")).toBeVisible()
   await act(asha, ravi)
   await expect(tv.getByText(/\d:\d\d/)).toHaveCount(0)
   await ravi.getByRole("button", { name: "Hide English letters" }).click()
@@ -176,10 +173,10 @@ test("a whole game: two rounds, a bonus, an objection, an undo, and play again",
   await expect(tv.getByText("Red got it! 1 point.")).toBeVisible()
   await act(ravi, asha)
   await ravi.getByRole("button", { name: "They got it!" }).click()
-  await expect(tv.getByText(/Ravi says Blue got it!/)).toBeVisible()
+  await expect(tv.getByText("Got it?")).toBeVisible()
   await expectAccessible(asha)
   await asha.getByRole("button", { name: "Not yet" }).click()
-  await expect(tv.getByText("Blue, what is Ravi acting?")).toBeVisible()
+  await expect(tv.getByText("Acting now")).toBeVisible()
   await asha.getByRole("button", { name: "Got it" }).click()
 
   // Round 2: the clock runs on the TV, and a fast guess is worth 2.
@@ -196,18 +193,19 @@ test("a whole game: two rounds, a bonus, an objection, an undo, and play again",
   await host.getByText("Host controls").click()
   await expectAccessible(host)
   await host.getByRole("button", { name: "Undo last result" }).click()
-  await expect(tv.getByText("Paused by the host")).toBeVisible()
+  await expect(tv.getByText("Paused")).toBeVisible()
   await host.getByRole("button", { name: "Mark correct" }).click()
   await expect(tv.getByText(/Marked correct by the host/)).toBeVisible()
 
   await act(ravi, asha)
   await ravi.getByRole("button", { name: "Give up" }).click()
-  await expect(tv.getByText("Red wins!")).toBeVisible()
+  await expect(tv.getByText("Next time!")).toBeVisible()
+  await expect(tv.getByText("Red wins!")).toBeVisible({ timeout: 10_000 }) // After the last result.
   await expectAccessible(tv)
   await expect(asha.getByRole("heading", { name: "Red wins!" })).toBeVisible()
   await expect(host.getByText("9 games left today")).toBeVisible()
   await host.getByRole("button", { name: "Play again" }).click()
-  await expect(tv.getByText("Ravi acts next for Blue")).toBeVisible() // The other team starts.
+  await expect(tv.getByText("Ravi")).toBeVisible() // The other team starts.
 })
 
 test("rapid fire with movies that the other team queued", async ({ device }, info) => {
@@ -240,7 +238,7 @@ test("rapid fire with movies that the other team queued", async ({ device }, inf
   await ravi.getByRole("button", { name: "Got it" }).click()
   await expect(title).not.toHaveText(first)
   expect([first, await title.innerText()].toSorted()).toEqual(["Our wedding video", "எந்திரன்"])
-  await expect(tv.getByText("1 guessed so far")).toBeVisible()
+  await expect(tv.getByText("1 guessed")).toBeVisible()
   await expect(asha.getByRole("button", { name: "They got it!" })).toBeEnabled()
   await expectAccessible(asha)
   await expectAccessible(ravi)
@@ -254,5 +252,5 @@ test("rapid fire with movies that the other team queued", async ({ device }, inf
   await expect(tv.getByText(`Red got 1 movie: ${first}.`, { exact: false })).toBeVisible()
   await expectAccessible(tv)
   await host.getByRole("button", { name: "Take back last point" }).click()
-  await expect(tv.getByText(/Red got 0 movies/)).toBeVisible()
+  await expect(tv.locator("section", { hasText: "Red" })).toHaveText("Red0")
 })

@@ -32,6 +32,7 @@ export function PhoneGame({ room, game, me }: { room: Room; game: Game; me?: Pla
       <p className="text-sm text-muted-foreground">
         {rounds[game.round]?.name}, turn {game.turnInRound} of {game.turnsPerTeam * 2}
       </p>
+      {me && me.id === game.nextActorId && <p className={cn("rounded-2xl px-4 py-3 font-display text-xl font-bold", teams[me.team].className)}>You're next!</p>}
       {turn.stage === "ready" && game.last && <p role="status">{describe(game.last)}</p>}
       <CurrentTurn key={turn.id} room={room} turn={turn} me={me} act={act} busy={move.isPending} />
       {room.isHost && <HostControls room={room} game={game} turn={turn} act={act} />}
