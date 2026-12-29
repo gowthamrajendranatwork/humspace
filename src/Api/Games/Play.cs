@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using Api.Movies;
 using Api.Rooms;
 
@@ -33,10 +34,10 @@ public record Sender(Player? Player, bool IsHost);
 /// <param name="turns">All turns of the game, in order.</param>
 /// <param name="movies">All movies dealt in the game, in order.</param>
 /// <param name="players">Everyone in the room now.</param>
-public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnlyList<Player> players)
+/// <param name="timeToObject">How long the rivals have to object to "They got it!".</param>
+public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnlyList<Player> players, TimeSpan timeToObject)
 {
-    /// <summary>How long the rivals have to object to "They got it!".</summary>
-    public static readonly TimeSpan TimeToObject = TimeSpan.FromSeconds(10);
+    public TimeSpan TimeToObject => timeToObject;
 
     public Game Game => game;
     public IReadOnlyList<Turn> Turns => turns;
@@ -54,11 +55,14 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
     /// </summary>
     public bool WantsNextMovie => Turn is { StartedAt: not null } && Movie is null;
 
+    /// <summary>Who will act for the other team after this turn, so that they can get ready. Null when nobody will.</summary>
+    public Player? NextActor => Turn is { } turn && (!RoundIsOver() || MoreRounds()) ? Suggest(Other(turn.Team), turn.Number + 1) : null;
+
     public Turn? LastTurn => turns.LastOrDefault(t => t.FinishedAt is not null);
 
     public int Score(Team team) => turns.Where(t => t.Team == team).Sum(t => movies.Where(m => m.TurnId == t.Id).Sum(m => m.Points));
 
-    public static Play Start(Room room, IReadOnlyList<int> rounds, bool timersOff, Team firstTeam, IReadOnlyList<Player> players, DateTimeOffset now)
+    public static Play Start(Room room, IReadOnlyList<int> rounds, bool timersOff, Team firstTeam, IReadOnlyList<Player> players, TimeSpan timeToObject, DateTimeOffset now)
     {
         var game = new Game
         {
@@ -71,7 +75,7 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
             Round = rounds.Min(),
             TimersOff = timersOff,
         };
-        var play = new Play(game, [], [], players);
+        var play = new Play(game, [], [], players, timeToObject);
         game.TurnsPerTeam = play.LargerTeam();
         play.NextTurn(now);
         return play;
@@ -227,7 +231,7 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
     {
         if (Turn is { } turn && !players.Any(p => p.Id == turn.ActorId && CanAct(p, turn.Team)))
         {
-            Release(turn, Suggest(turn.Team), now);
+            Release(turn, Suggest(turn.Team, turn.Number), now);
         }
     }
 
@@ -319,9 +323,9 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
 
     private void NextTurn(DateTimeOffset now)
     {
-        if (turns.Count(t => t.Round == game.Round) >= game.TurnsPerTeam * 2)
+        if (RoundIsOver())
         {
-            if (!game.Rounds.Any(r => r > game.Round))
+            if (!MoreRounds())
             {
                 game.EndedAt = now;
                 return;
@@ -332,14 +336,15 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
         }
 
         var team = turns.Count % 2 == 0 ? game.FirstTeam : Other(game.FirstTeam);
+        var number = (turns.LastOrDefault()?.Number ?? 0) + 1;
         turns.Add(new Turn
         {
             Id = Guid.CreateVersion7(now),
             GameId = game.Id,
-            Number = (turns.LastOrDefault()?.Number ?? 0) + 1,
+            Number = number,
             Round = game.Round,
             Team = team,
-            ActorId = Suggest(team)?.Id,
+            ActorId = Suggest(team, number)?.Id,
         });
     }
 
@@ -431,11 +436,16 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
 
     private IEnumerable<TurnMovie> Of(Turn turn) => movies.Where(m => m.TurnId == turn.Id);
 
-    private Player? Suggest(Team team)
+    private bool RoundIsOver() => turns.Count(t => t.Round == game.Round) >= game.TurnsPerTeam * 2;
+
+    private bool MoreRounds() => game.Rounds.Any(r => r > game.Round);
+
+    /// <summary>Somebody who acted least. The draw between them is always the same for one turn, because the screens announce it before.</summary>
+    private Player? Suggest(Team team, int number)
     {
         var ready = players.Where(p => CanAct(p, team)).ToList();
-        var least = ready.Where(p => p.Acts == ready.Min(r => r.Acts)).ToList();
-        return least.Count == 0 ? null : least[RandomNumberGenerator.GetInt32(least.Count)];
+        return ready.Where(p => p.Acts == ready.Min(r => r.Acts))
+            .MinBy(p => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{game.Id} {number} {p.Id}"))), StringComparer.Ordinal);
     }
 
     private static bool CanAct(Player player, Team team) => player.Team == team && player is { OnBreak: false, LeftAt: null };

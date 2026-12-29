@@ -28,6 +28,22 @@ export function describe(last: LastTurn) {
   return last.decidedBy === "actor" ? `${who} gave up.${movie}` : `The host skipped a turn of ${teams[last.team].name}.${movie}`
 }
 
+/** The same for the TV, in as few words as possible. */
+export function headline(last: LastTurn): { title: string; reason: string } {
+  const team = teams[last.team].name
+  const movie = last.title ?? ""
+  if (last.manyMovies) {
+    return { title: `${last.points} ${last.points === 1 ? "movie" : "movies"} for ${team}!`, reason: last.movies.map((m) => `${m.guessed ? "✓" : "✗"} ${m.title}`).join("   ") }
+  }
+  if (last.result === "guessed") {
+    return { title: `${team} got it!`, reason: { rivals: "", clock: "", host: "The host says so", actor: "No objections" }[last.decidedBy ?? "rivals"] }
+  }
+  if (last.result === "timeUp") {
+    return { title: "Time's up!", reason: movie }
+  }
+  return { title: last.decidedBy === "actor" ? "Next time!" : "Skipped", reason: movie }
+}
+
 export function winner(game: Game) {
   return game.red === game.blue ? "It's a draw!" : `${teams[game.red > game.blue ? "red" : "blue"].name} wins!`
 }

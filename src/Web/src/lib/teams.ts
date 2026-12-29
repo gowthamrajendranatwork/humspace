@@ -7,5 +7,3 @@ export const teams = {
 } satisfies Record<Team, { name: string; className: string }>
 
 export const teamIds: Team[] = ["red", "blue"]
-
-export const isTeam = (value: string | undefined): value is Team => value === "red" || value === "blue"

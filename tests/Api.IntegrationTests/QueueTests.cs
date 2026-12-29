@@ -217,4 +217,36 @@ public class QueueTests(ApiFixture api)
         Assert.Equal((1, 1, Stage.Acting), (passed.PassesLeft, passed.Guessed, passed.Stage));
         Assert.NotNull(passed.Title);
     }
+
+    private static Task<HttpResponseMessage> ChooseAsync(Party party, HttpClient device, string language) =>
+        device.PutAsJsonAsync($"/api/rooms/{party.Code}/language", new { language }, Ct);
+
+    [Fact]
+    public async Task One_language_is_played_at_a_time_and_the_other_queue_waits()
+    {
+        var party = await GatherAsync();
+        await TypeAsync(party, party.Blue, "Tamil idea");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ChooseAsync(party, party.Red, "english")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ChooseAsync(party, party.Host, "klingon")).StatusCode);
+        Assert.Equal(Language.English, (await ReadAsync(await ChooseAsync(party, party.Host, "english"))).Language);
+        Assert.Empty((await SeeAsync(party, party.Blue)).Queue);
+
+        var english = (await party.Blue.GetFromJsonAsync<List<ListedMovie>>("/api/movies?language=english", Ct))!;
+        var tamil = await ListAsync(party.Blue);
+        Assert.Empty(english.Select(m => m.Id).Intersect(tamil.Select(m => m.Id)));
+        Assert.Equal(HttpStatusCode.Conflict, (await PickAsync(party, party.Blue, tamil[0].Id)).StatusCode);
+        await ReadAsync(await PickAsync(party, party.Blue, english[0].Id));
+
+        var turn = (await StartAsync(party, 1)).Game!.Turn!;
+        Assert.Equal(HttpStatusCode.Conflict, (await ChooseAsync(party, party.Host, "tamil")).StatusCode);
+        var actor = await ActorAsync(party);
+        turn = (await DoAsync(party, actor, Move.Show, turn)).Game!.Turn!;
+        Assert.Equal((english[0].Title, null), (turn.Title, turn.Letters));
+        turn = (await DoAsync(party, actor, Move.Swap, turn)).Game!.Turn!;
+        Assert.Contains(english, m => m.Title == turn.Title);
+
+        await party.Host.DeleteAsync($"/api/rooms/{party.Code}/game", Ct);
+        await ChooseAsync(party, party.Host, "tamil");
+        Assert.Equal(["Tamil idea"], (await SeeAsync(party, party.Blue)).Queue.Select(q => q.Title));
+    }
 }

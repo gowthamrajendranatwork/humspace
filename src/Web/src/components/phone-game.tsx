@@ -6,6 +6,7 @@ import { Score } from "@/components/score"
 import { Button } from "@/components/ui/button"
 import { api, type Game, type Move, type Player, type Room, type SendMove, type Turn } from "@/lib/api"
 import { describe, nameOf, rounds } from "@/lib/game-text"
+import { languages } from "@/lib/languages"
 import { teams } from "@/lib/teams"
 import { formatClock, useClock } from "@/lib/use-clock"
 import { useRoomChange } from "@/lib/use-room-change"
@@ -13,7 +14,7 @@ import { useScreenOn } from "@/lib/use-screen-on"
 import { cn } from "@/lib/utils"
 
 type Do = (move: Move, playerId?: string) => void
-type RoleProps = { turn: Turn; actor: string; act: Do; busy: boolean; objectSeconds: number | null }
+type RoleProps = { turn: Turn; actor: string; act: Do; busy: boolean; objectSeconds: number | null; lang: string }
 
 /** What one player sees during a game. The server sends the movie only to the actor and the referees. */
 export function PhoneGame({ room, game, me }: { room: Room; game: Game; me?: Player }) {
@@ -31,6 +32,7 @@ export function PhoneGame({ room, game, me }: { room: Room; game: Game; me?: Pla
       <p className="text-sm text-muted-foreground">
         {rounds[game.round]?.name}, turn {game.turnInRound} of {game.turnsPerTeam * 2}
       </p>
+      {me && me.id === game.nextActorId && <p className={cn("rounded-2xl px-4 py-3 font-display text-xl font-bold", teams[me.team].className)}>You're next!</p>}
       {turn.stage === "ready" && game.last && <p role="status">{describe(game.last)}</p>}
       <CurrentTurn key={turn.id} room={room} turn={turn} me={me} act={act} busy={move.isPending} />
       {room.isHost && <HostControls room={room} game={game} turn={turn} act={act} />}
@@ -41,7 +43,7 @@ export function PhoneGame({ room, game, me }: { room: Room; game: Game; me?: Pla
 function CurrentTurn({ room, turn, me, act, busy }: { room: Room; turn: Turn; me?: Player; act: Do; busy: boolean }) {
   const clock = useClock(turn, room.receivedAt)
   const actor = nameOf(room.players, turn.actorId) ?? "Nobody"
-  const role = { turn, actor, act, busy, objectSeconds: clock.objectSeconds }
+  const role = { turn, actor, act, busy, objectSeconds: clock.objectSeconds, lang: languages[room.language].tag }
 
   return (
     <section className={cn("space-y-5 rounded-3xl p-6", teams[turn.team].className)}>
@@ -65,7 +67,7 @@ function CurrentTurn({ room, turn, me, act, busy }: { room: Room; turn: Turn; me
   )
 }
 
-function Actor({ turn, act, busy, objectSeconds, teammates }: RoleProps & { teammates: Player[] }) {
+function Actor({ turn, lang, act, busy, objectSeconds, teammates }: RoleProps & { teammates: Player[] }) {
   switch (turn.stage) {
     case "ready":
       return (
@@ -81,7 +83,7 @@ function Actor({ turn, act, busy, objectSeconds, teammates }: RoleProps & { team
     case "shown":
       return (
         <>
-          <Movie turn={turn} />
+          <Movie turn={turn} lang={lang} />
           <p>Take your time. The clock starts when you tap Start.</p>
           <Big onClick={() => act("start")} disabled={busy}>
             Start
@@ -96,21 +98,21 @@ function Actor({ turn, act, busy, objectSeconds, teammates }: RoleProps & { team
     case "claimed":
       return (
         <>
-          <Movie turn={turn} />
+          <Movie turn={turn} lang={lang} />
           <p role="status">The other team can object for {objectSeconds} more seconds.</p>
         </>
       )
     case "paused":
       return (
         <>
-          <Movie turn={turn} />
+          <Movie turn={turn} lang={lang} />
           <Paused />
         </>
       )
     default:
       return (
         <>
-          <Movie turn={turn} />
+          <Movie turn={turn} lang={lang} />
           <JustDealt key={turn.movieId} turn={turn}>
             {(tooSoon) => (
               <>
@@ -166,7 +168,7 @@ function Guesser({ turn, actor, act, objectSeconds, me, teammates }: RoleProps &
   }
 }
 
-function Referee({ turn, actor, act, busy, objectSeconds }: RoleProps) {
+function Referee({ turn, lang, actor, act, busy, objectSeconds }: RoleProps) {
   switch (turn.stage) {
     case "ready":
     case "shown":
@@ -179,7 +181,7 @@ function Referee({ turn, actor, act, busy, objectSeconds }: RoleProps) {
     case "claimed":
       return (
         <>
-          <Movie turn={turn} />
+          <Movie turn={turn} lang={lang} />
           <p role="status">
             {actor} says they got it. It counts in {objectSeconds} seconds.
           </p>
@@ -194,7 +196,7 @@ function Referee({ turn, actor, act, busy, objectSeconds }: RoleProps) {
     default:
       return (
         <>
-          <Movie turn={turn} />
+          <Movie turn={turn} lang={lang} />
           {turn.stage === "paused" && <Paused />}
           <p>Don't say it. Tap when you hear {teams[turn.team].name} say it.</p>
           <JustDealt key={turn.movieId} turn={turn}>
@@ -233,16 +235,16 @@ const Paused = () => <Heading>The host paused the game</Heading>
 
 const lettersKey = "english-letters"
 
-/** In Tamil script. Who can't read it turns on the English letters, and this phone remembers that. */
-function Movie({ turn }: { turn: Turn }) {
-  const [letters, setLetters] = useState(() => localStorage.getItem(lettersKey) === "on")
+/** In its own script, with English letters below: many people speak a language without reading it. This phone remembers who hides them. */
+function Movie({ turn, lang }: { turn: Turn; lang: string }) {
+  const [letters, setLetters] = useState(() => localStorage.getItem(lettersKey) !== "off")
   const toggle = () => {
     localStorage.setItem(lettersKey, letters ? "off" : "on")
     setLetters(!letters)
   }
   return (
     <div className="space-y-2">
-      <h2 lang="ta" className="text-5xl leading-tight font-extrabold break-words">
+      <h2 lang={lang} className="text-5xl leading-tight font-extrabold break-words">
         {turn.title}
       </h2>
       {turn.letters && letters && <p className="text-2xl font-semibold break-words">{turn.letters}</p>}

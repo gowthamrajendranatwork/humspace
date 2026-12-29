@@ -55,7 +55,7 @@ export function Component() {
       ) : (
         <section className="space-y-4">
           <h2 className="text-2xl font-bold">{room.isHost ? "Join your own game" : "Join the game"}</h2>
-          <JoinForm code={code} />
+          <JoinForm code={code} playing={playing !== null} />
         </section>
       )}
 
@@ -89,15 +89,15 @@ function Me({ code, me, onLeave }: { code: string; me: Player; onLeave: () => vo
     <section className={`space-y-4 rounded-3xl p-6 ${teams[me.team].className}`}>
       <div>
         <h2 className="text-4xl leading-tight font-extrabold break-words">{me.name}</h2>
-        <p className="text-lg">You are on the {teams[me.team].name} team. The host starts the game.</p>
+        <p className="text-lg">{teams[me.team].name} team. Waiting for the host to start.</p>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger render={<Button className="bg-white text-stage hover:bg-white/85" />}>Change name or team</DialogTrigger>
+        <DialogTrigger render={<Button variant="link" className="h-11 px-0 text-base text-white underline" />}>Change name or team</DialogTrigger>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Change name or team</DialogTitle>
           </DialogHeader>
-          <JoinForm code={code} player={me} onJoined={() => setOpen(false)} />
+          <JoinForm code={code} player={me} playing={false} onJoined={() => setOpen(false)} />
           <DialogClose render={<Button variant="ghost" size="lg" onClick={onLeave} />}>Leave the room</DialogClose>
         </DialogContent>
       </Dialog>
@@ -108,12 +108,12 @@ function Me({ code, me, onLeave }: { code: string; me: Player; onLeave: () => vo
 function BigScreen({ room }: { room: Room }) {
   return (
     <section className="space-y-4 rounded-3xl border bg-card p-6">
-      <h2 className="text-xl font-semibold">Show the codes on the big screen</h2>
+      <h2 className="text-xl font-semibold">Show the code on the big screen</h2>
       <p>
         On the TV or laptop, open <strong className="break-all">{window.location.host}/tv</strong> and type
       </p>
       <p className="font-display text-5xl leading-none font-extrabold tracking-[0.2em]">{room.code}</p>
-      <p className="text-muted-foreground">Everyone scans their team's code there. Someone who can't scan can use a link.</p>
+      <p className="text-muted-foreground">Everyone scans it there and picks a team. Someone who can't scan can use a link.</p>
       <ShareButton path={`/room/${room.code}`} text="Join our Dumb Charades game">
         Send the link
       </ShareButton>
@@ -158,7 +158,7 @@ function Remove({ player, onRemove }: { player: Player; onRemove: () => void }) 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Remove {player.name}?</DialogTitle>
-          <DialogDescription>They can come back by scanning a code again.</DialogDescription>
+          <DialogDescription>They can come back by scanning the code again.</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>

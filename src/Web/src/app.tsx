@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link, Navigate, Outlet, useLocation, useRouteError, type RouteObject } from "react-router"
+import { Link, Navigate, Outlet, useLocation, useParams, useRouteError, type RouteObject } from "react-router"
 
 import { Message } from "@/components/message"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -22,7 +22,7 @@ export const routes: RouteObject[] = [
           { path: "/", lazy: () => import("@/screens/lobby") },
           { path: "/privacy", lazy: () => import("@/screens/privacy") },
           { path: "/sign-in", lazy: () => import("@/screens/sign-in") },
-          { path: "/join/:code/:team", lazy: () => import("@/screens/join") },
+          { path: "/join/:code/:team?", Component: OldCode },
           { path: "/room/:code", lazy: () => import("@/screens/room") },
           {
             Component: SignedIn,
@@ -37,6 +37,11 @@ export const routes: RouteObject[] = [
     ],
   },
 ]
+
+/** The QR codes once named a team. Someone may still scan one from a screen that is open since then. */
+function OldCode() {
+  return <Navigate to={`/room/${useParams().code}`} replace />
+}
 
 /** The frame around every screen on a phone. Only hosts sign in, so most people never see "Sign out". */
 function Frame() {

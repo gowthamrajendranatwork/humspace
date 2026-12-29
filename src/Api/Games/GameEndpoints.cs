@@ -69,7 +69,7 @@ public static class GameEndpoints
 
                 var now = clock.GetUtcNow();
                 var first = last?.Game.FirstTeam == Team.Red ? Team.Blue : Team.Red;
-                rooms.Begin(Play.Start(room, chosen, input.TimersOff, first, players, now));
+                rooms.Begin(Play.Start(room, chosen, input.TimersOff, first, players, rooms.TimeToObject, now));
 
                 // Room to finish: the room must not close in the middle of this game.
                 room.ClosesAt = room.ClosesAt < now + Room.TimeForAGame ? now + Room.TimeForAGame : room.ClosesAt;

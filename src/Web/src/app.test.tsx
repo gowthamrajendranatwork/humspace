@@ -18,6 +18,7 @@ const room: RoomView = {
   gamesLeft: null,
   game: null,
   queue: [],
+  language: "tamil",
 }
 const turn: Turn = {
   id: "t1",
@@ -119,7 +120,7 @@ test("a new account types a tester code, then opens a room", async () => {
   expect(await screen.findByRole("link", { name: /BCDF/ })).toHaveAttribute("href", "/room/BCDF")
   await user.click(screen.getByRole("button", { name: "Open a room" }))
   await waitFor(() => expect(router.state.location.pathname).toBe("/room/KMTR"))
-  expect(await screen.findByText("Show the codes on the big screen")).toBeVisible()
+  expect(await screen.findByText("Show the code on the big screen")).toBeVisible()
 })
 
 test("too many open rooms is explained", async () => {
@@ -135,7 +136,7 @@ test("too many open rooms is explained", async () => {
   expect(screen.getByRole("link", { name: "Hosts and tester codes" })).toHaveAttribute("href", "/owner")
 })
 
-test("a scan of the red code asks only for a name", async () => {
+test("a name and a tap on a team are enough to join, also with an old code that names a team", async () => {
   const user = userEvent.setup()
   const { router, calls } = renderApp("/join/KMTR/red", {
     "GET /auth/session": signedOut,
@@ -143,29 +144,25 @@ test("a scan of the red code asks only for a name", async () => {
     [`PUT ${url}/me`]: { body: { ...room, version: 4, me: "1" } },
   })
   await user.type(await screen.findByLabelText("Your name"), " Asha ")
-  await user.click(screen.getByRole("button", { name: "Join the Red team" }))
+  await user.keyboard("{Enter}") // Joins no team by accident.
+  await user.click(screen.getByRole("button", { name: "Join Red" }))
   await waitFor(() => expect(router.state.location.pathname).toBe("/room/KMTR"))
   expect(await screen.findByRole("heading", { name: "Asha" })).toBeVisible()
   expect(sentTo(calls, "PUT", `${url}/me`)).toEqual([{ name: "Asha", team: "red" }])
   expect(calls.mock.calls.find(([, options]) => options?.method === "PUT")?.[1]?.headers).toMatchObject({ "X-Requested-With": "web" })
 })
 
-test("a scan of the other team's code asks before moving", async () => {
+test("a player can move to the other team", async () => {
   const user = userEvent.setup()
-  const { calls } = renderApp("/join/KMTR/blue", {
+  const { calls } = renderApp("/room/KMTR", {
     "GET /auth/session": signedOut,
     [`GET ${url}`]: { body: { ...room, me: "1" } },
     [`PUT ${url}/me`]: { body: { ...room, version: 4, me: "1", players: [{ id: "1", name: "Asha", team: "blue" }] } },
   })
-  expect(await screen.findByRole("heading", { name: "Asha, move to Blue?" })).toBeVisible()
-  await user.click(screen.getByRole("button", { name: "Move to Blue" }))
-  expect(await screen.findByText(/You are on the Blue team/)).toBeVisible()
+  await user.click(await screen.findByRole("button", { name: "Change name or team" }))
+  await user.click(await screen.findByRole("button", { name: "Move to Blue" }))
+  expect(await screen.findByText(/Blue team\. Waiting/)).toBeVisible()
   expect(sentTo(calls, "PUT", `${url}/me`)).toEqual([{ name: "Asha", team: "blue" }])
-})
-
-test("a scan of your own team's code goes straight to the room", async () => {
-  const { router } = renderApp("/join/KMTR/red", { "GET /auth/session": signedOut, [`GET ${url}`]: { body: { ...room, me: "1" } } })
-  await waitFor(() => expect(router.state.location.pathname).toBe("/room/KMTR"))
 })
 
 test.each([
@@ -176,8 +173,7 @@ test.each([
   const user = userEvent.setup()
   renderApp("/room/KMTR", { "GET /auth/session": signedOut, [`GET ${url}`]: { body: room }, [`PUT ${url}/me`]: { status } })
   await user.type(await screen.findByLabelText("Your name"), "Mala")
-  await user.click(screen.getByRole("radio", { name: "Blue" }))
-  await user.click(screen.getByRole("button", { name: "Join the Blue team" }))
+  await user.click(screen.getByRole("button", { name: "Join Blue" }))
   expect(await screen.findByRole("alert")).toHaveTextContent(message)
   expect(screen.getByLabelText("Your name")).toHaveValue("Mala")
 })
@@ -225,15 +221,13 @@ test("players see no host tools", async () => {
   expect(screen.queryByRole("button", { name: /Remove|Close the room/ })).not.toBeInTheDocument()
 })
 
-test("the TV shows a code for each team, and new players appear by themselves", async () => {
+test("the TV shows one code, and new players appear by themselves", async () => {
   let joined = false
   const { calls } = renderApp("/tv/kmtr", {
     [`GET ${url}`]: { body: { ...room, players: [] } },
     [`GET ${url}?since=3`]: () => (joined ? { body: { ...room, version: 4 } } : { status: 204 }),
   })
-  expect(await screen.findByRole("img", { name: "Code to join the Red team" })).toBeVisible()
-  expect(screen.getByRole("img", { name: "Code to join the Blue team" })).toBeVisible()
-  expect(screen.getAllByText("Waiting for the first player")).toHaveLength(2)
+  expect(await screen.findByRole("img", { name: "Code to join the game" })).toBeVisible()
 
   await waitFor(() => expect(calls.mock.calls.some(([to]) => to === `${url}?since=3`)).toBe(true), { timeout: 2500 })
   joined = true
@@ -469,13 +463,20 @@ test("the host controls mark, pause, undo, change settings and end", async () =>
   expect(screen.getByRole("button", { name: "Play again" })).toBeEnabled()
 })
 
+/** What a TV that is already open hears next. */
+const andThen = (before: object, after: object) => ({
+  [`GET ${url}`]: { body: before },
+  [`GET ${url}?since=3`]: { body: { ...after, version: 4 } },
+  [`GET ${url}?since=4`]: { status: 204 },
+})
+
 test.each([
-  [during({ stage: "ready" }), "Asha acts next for Red"],
-  [during({ stage: "ready", actorId: null }), "Red, who acts next?"],
-  [during({ stage: "shown" }), "Asha is looking at the movie"],
-  [during({ ...acting, usedMs: 115_000 }), "Red, what is Asha acting?"],
-  [during({ ...acting, stage: "claimed", objectMs: 7000 }), "Asha says Red got it! It counts in 7"],
-  [during({ ...acting, stage: "paused" }), "Paused by the host"],
+  [during({ stage: "ready" }), "Next actor"],
+  [during({ stage: "ready", actorId: null }), "Who acts next?"],
+  [during({ stage: "shown" }), "Looking at the movie"],
+  [during({ ...acting, usedMs: 115_000 }), "What is Asha acting?"],
+  [during({ ...acting, stage: "claimed", objectMs: 7000 }), "Got it?"],
+  [during({ ...acting, stage: "paused" }), "Paused"],
   [{ ...room, game: { ...game, ended: true, turn: null, red: 1 } }, "It's a draw!"],
 ])("the TV says what is going on", async (body, text) => {
   renderApp("/tv/KMTR", { [`GET ${url}`]: { body } })
@@ -490,14 +491,29 @@ test.each([
   [{ result: null, decidedBy: null }, "The host skipped a turn of Red."],
 ])("the TV says who decided", async (change, text) => {
   const last = { turnId: "t0", team: "red", actor: "Asha", points: 0, title: null, canUndo: true, ...change }
-  renderApp("/tv/KMTR", { [`GET ${url}`]: { body: { ...room, game: { ...game, last } } } })
-  expect(await screen.findByText(text)).toBeVisible()
+  renderApp("/tv/KMTR", andThen({ ...room, game }, { ...room, game: { ...game, last } }))
+  expect(await screen.findByText(text, undefined, { timeout: 2500 })).toBeVisible()
 })
 
-test("during a game, a scan of the other team's code keeps the team", async () => {
-  renderApp("/join/KMTR/blue", { "GET /auth/session": signedOut, [`GET ${url}`]: { body: during({}, { me: "1" }) } })
-  expect(await screen.findByRole("heading", { name: "You are on the Red team" })).toBeVisible()
-  expect(screen.getByRole("link", { name: "Back to the game" })).toHaveAttribute("href", "/room/KMTR")
+test("points and the next actor come after the result", async () => {
+  const last = { turnId: "t0", team: "red", actor: "Asha", result: "guessed", decidedBy: "actor", points: 2 }
+  renderApp("/tv/KMTR", andThen({ ...room, game }, { ...room, game: { ...game, red: 2, last } }))
+  expect(await screen.findByText("No objections", undefined, { timeout: 2500 })).toBeVisible()
+  expect(screen.queryByText("Next actor")).not.toBeInTheDocument()
+  expect(screen.queryByText("2")).not.toBeInTheDocument()
+  expect(await screen.findByText("2", undefined, { timeout: 2500 })).toBeVisible()
+  expect(await screen.findByText("Next actor", undefined, { timeout: 6000 })).toBeVisible()
+}, 12_000)
+
+test("a new game opens with a show, and the next actor hears it in time", async () => {
+  renderApp("/tv/KMTR", andThen(room, { ...room, game }))
+  expect(await screen.findByText("Action!", undefined, { timeout: 2500 })).toBeVisible()
+  cleanup()
+  renderApp("/tv/KMTR", { [`GET ${url}`]: { body: { ...room, game: { ...game, nextActorId: "2", turn: { ...game.turn, ...acting } } } } })
+  expect(await screen.findByText("Ravi")).toBeVisible()
+  cleanup()
+  renderApp("/room/KMTR", { "GET /auth/session": signedOut, [`GET ${url}`]: { body: { ...room, me: "2", game: { ...game, nextActorId: "2" } } } })
+  expect(await screen.findByText("You're next!")).toBeVisible()
 })
 
 const rapid = { ...acting, manyMovies: true, passesLeft: 2 } as const
@@ -551,8 +567,9 @@ test("after rapid fire, the TV lists the movies", async () => {
     { id: "3", title: "ரோஜா", guessed: true },
   ]
   const last = { turnId: "t0", team: "red", actor: "Asha", result: "timeUp", decidedBy: "clock", points: 2, title: null, canUndo: true, manyMovies: true, movies }
-  renderApp("/tv/KMTR", { [`GET ${url}`]: { body: { ...room, game: { ...game, last } } } })
-  expect(await screen.findByText("Red got 2 movies: கில்லி, ரோஜா. Not guessed: பாபா.")).toBeVisible()
+  renderApp("/tv/KMTR", andThen({ ...room, game }, { ...room, game: { ...game, last } }))
+  expect(await screen.findByText("Red got 2 movies: கில்லி, ரோஜா. Not guessed: பாபா.", undefined, { timeout: 2500 })).toBeVisible()
+  expect(screen.getByText(/✗ பாபா/)).toBeVisible()
 })
 
 const movieList = [
@@ -568,11 +585,11 @@ test("a player finds a movie in either script, or types their own, and removes o
   const { calls } = renderApp("/room/KMTR", {
     "GET /auth/session": signedOut,
     [`GET ${url}`]: { body: { ...room, me: "1" } },
-    "GET /api/movies": { body: movieList },
+    "GET /api/movies?language=tamil": { body: movieList },
     [`POST ${url}/queue`]: () => ({ status, body: { ...room, version: 4, me: "1", queue: queued } }),
     [`DELETE ${url}/queue/q1`]: { body: { ...room, version: 5, me: "1" } },
   })
-  expect(await screen.findByRole("heading", { name: "Movies for Blue to act" })).toBeVisible()
+  expect(await screen.findByRole("heading", { name: "Tamil movies for Blue to act" })).toBeVisible()
   const input = screen.getByLabelText("Add a movie")
   const options = screen.getByRole.bind(screen, "list", { name: "Movies to add" })
 
@@ -611,19 +628,31 @@ test("the first page leads to the privacy page", async () => {
   expect(screen.getByRole("link", { name: /@/ })).toHaveAttribute("href", expect.stringMatching(/^mailto:/))
 })
 
-test("a phone can show the English letters, and remembers it", async () => {
+test("a phone can hide the English letters, and remembers it", async () => {
   const user = userEvent.setup()
   localStorage.clear()
   const answers = { "GET /auth/session": signedOut, [`GET ${url}`]: { body: during({ ...acting, title: "கில்லி", letters: "Ghilli" }, { me: "2" }) } }
   renderApp("/room/KMTR", answers)
-  const show = await screen.findByRole("button", { name: "Show in English letters" })
+  expect(await screen.findByText("Ghilli")).toBeVisible()
+  await user.click(screen.getByRole("button", { name: "Hide English letters" }))
   expect(screen.queryByText("Ghilli")).not.toBeInTheDocument()
-  await user.click(show)
-  expect(screen.getByText("Ghilli")).toBeVisible()
   cleanup()
   renderApp("/room/KMTR", answers)
-  await user.click(await screen.findByRole("button", { name: "Hide English letters" }))
-  expect(screen.queryByText("Ghilli")).not.toBeInTheDocument()
+  await user.click(await screen.findByRole("button", { name: "Show in English letters" }))
+  expect(screen.getByText("Ghilli")).toBeVisible()
+})
+
+test("the host chooses the language of the movies", async () => {
+  const user = userEvent.setup()
+  const { calls } = renderApp("/room/KMTR", {
+    "GET /auth/session": signedIn,
+    [`GET ${url}`]: { body: { ...room, me: "1", isHost: true } },
+    [`PUT ${url}/language`]: { body: { ...room, version: 4, me: "1", isHost: true, language: "english" } },
+  })
+  expect(await screen.findByRole("radio", { name: "Tamil" })).toBeChecked()
+  await user.click(screen.getByRole("radio", { name: "English" }))
+  expect(await screen.findByRole("heading", { name: "English movies for Blue to act" })).toBeVisible()
+  expect(sentTo(calls, "PUT", `${url}/language`)).toEqual([{ language: "english" }])
 })
 
 test("the host hands a turn to another player", async () => {

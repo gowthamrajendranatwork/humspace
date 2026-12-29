@@ -53,6 +53,48 @@ const applause = (place: Place, after: number, seconds: number) => {
   }
 }
 
+/** A room full of people: many voices that slide up together, with clapping and two whistles. */
+function crowd(place: Place, after: number, seconds: number, volume: number) {
+  const { ctx, at } = place
+  const start = at + after
+  const bus = ctx.createGain()
+  bus.gain.setValueAtTime(0.0001, start)
+  bus.gain.exponentialRampToValueAtTime(volume, start + 0.25)
+  bus.gain.setValueAtTime(volume, start + seconds * 0.65)
+  bus.gain.exponentialRampToValueAtTime(0.0001, start + seconds)
+  bus.connect(place.out)
+  // What makes a buzz sound like an open mouth that shouts "yeah".
+  const mouths = [750, 1250, 2600].map((hz) => {
+    const filter = ctx.createBiquadFilter()
+    filter.type = "bandpass"
+    filter.frequency.value = hz
+    filter.Q.value = 3
+    filter.connect(bus)
+    return filter
+  })
+  for (let i = 0; i < 24; i++) {
+    const hz = 170 + i * 14 + Math.random() * 20
+    const from = start + Math.random() * 0.3
+    const voice = ctx.createOscillator()
+    voice.type = "sawtooth"
+    voice.frequency.setValueAtTime(hz * 0.8, from)
+    voice.frequency.exponentialRampToValueAtTime(hz * (1.2 + Math.random() * 0.3), from + 0.35)
+    voice.frequency.exponentialRampToValueAtTime(hz * 0.9, start + seconds)
+    const share = ctx.createGain()
+    share.gain.value = 0.07
+    voice.connect(share)
+    mouths.forEach((mouth) => share.connect(mouth))
+    voice.start(from)
+    voice.stop(start + seconds)
+  }
+  noise(place, { hz: 1300, after, seconds, volume: volume * 0.5 })
+  applause(place, after + 0.2, seconds - 0.2)
+  for (const whistle of [0.35, 0.9]) {
+    tone(place, { hz: 1700, to: 2700, after: after + whistle, seconds: 0.22, volume: volume * 0.12, shape: "sine" })
+    tone(place, { hz: 2700, to: 1900, after: after + whistle + 0.2, seconds: 0.35, volume: volume * 0.12, shape: "sine" })
+  }
+}
+
 const drum = (place: Place, after: number, volume: number) => {
   tone(place, { hz: 170, to: 62, after, seconds: 0.24, volume, shape: "sine" })
   noise(place, { hz: 300, after, seconds: 0.04, volume: volume * 0.5 })
@@ -101,7 +143,7 @@ export const sounds = {
       ],
       0.4,
     )
-    applause(p, 0.3, 1.4)
+    crowd(p, 0.05, 3, 0.6)
   },
   bonus: (p: Place) => {
     melody(
@@ -117,13 +159,7 @@ export const sounds = {
       0.4,
     )
     drum(p, 0.45, 0.8)
-    applause(p, 0.4, 2.2)
-  },
-  /** A drum roll, while the other team can still object. */
-  claimed: (p: Place) => {
-    for (let i = 0; i < 22; i++) {
-      noise(p, { hz: 500, after: i * 0.055, seconds: 0.07, volume: 0.4 + i * 0.05 })
-    }
+    crowd(p, 0.05, 3.6, 0.8)
   },
   missed: (p: Place) => {
     tone(p, { hz: 392, to: 370, seconds: 0.22, volume: 0.35 })
@@ -153,11 +189,83 @@ export const sounds = {
     for (const after of [0, 0.36, 0.54, 0.9, 1.15, 1.35, 1.55, 1.67, 1.79]) {
       drum(p, after, 0.7)
     }
-    applause(p, 1.5, 3.5)
+    crowd(p, 1.5, 5, 0.8)
+  },
+  /** Lights, camera, action: one hit for each word on the screen. */
+  intro: (p: Place) => {
+    for (const [after, hz] of [
+      [0, 262],
+      [0.9, 330],
+      [1.8, 392],
+    ] as const) {
+      drum(p, after, 1)
+      for (const part of [1, 1.5, 2]) {
+        tone(p, { hz: hz * part, after, seconds: 0.7, volume: 0.16, shape: "sawtooth" })
+      }
+    }
+    for (let i = 0; i < 12; i++) {
+      drum(p, 2.25 + i * 0.07, 0.25 + i * 0.05)
+    }
+    melody(
+      p,
+      [
+        [784, 2.25, 0.2],
+        [1047, 2.45, 0.2],
+        [1319, 2.65, 0.2],
+        [1568, 2.95, 1],
+      ],
+      0.35,
+    )
+    drum(p, 2.95, 1)
+  },
+  /** The stage is free for the next actor. */
+  next: (p: Place) => {
+    tone(p, { hz: 300, to: 1200, seconds: 0.28, volume: 0.12, shape: "sine" })
+    melody(
+      p,
+      [
+        [659, 0.2, 0.18],
+        [988, 0.36, 0.5],
+      ],
+      0.35,
+    )
+    drum(p, 0.36, 0.6)
+  },
+  /** It stops on a note that wants to go on. */
+  oneMore: (p: Place) => {
+    melody(
+      p,
+      [
+        [523, 0, 0.18],
+        [659, 0.2, 0.18],
+        [784, 0.4, 0.3],
+        [659, 0.7, 0.18],
+        [784, 0.9, 0.5],
+        [523, 1.6, 0.18],
+        [659, 1.8, 0.18],
+        [784, 2, 0.3],
+        [880, 2.3, 0.18],
+        [988, 2.5, 1.2],
+      ],
+      0.3,
+    )
+    for (const after of [0, 0.4, 0.7, 0.9, 1.6, 2, 2.3, 2.5]) {
+      drum(p, after, 0.45)
+    }
   },
 }
 
 export type Sound = keyof typeof sounds
+
+/** A drum roll that grows until the end, when everyone knows whether the point counts. */
+export function roll(place: Place, seconds: number) {
+  const hits = Math.round(seconds / 0.06)
+  for (let i = 0; i < hits; i++) {
+    const grown = i / hits
+    noise(place, { hz: 350 + grown * 350, after: i * 0.06, seconds: 0.09, volume: 0.25 + grown * 1.1 })
+  }
+  tone(place, { hz: 110, to: 330, seconds, volume: 0.12, shape: "sawtooth" })
+}
 
 /** One bar of a street drum rhythm. It stays under the voices, because the team is guessing out loud. */
 export function beat(place: Place, step: number) {

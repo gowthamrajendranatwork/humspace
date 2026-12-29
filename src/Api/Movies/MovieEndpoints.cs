@@ -17,8 +17,12 @@ public static class MovieEndpoints
     public static void MapMovies(this WebApplication app)
     {
         // The whole list, because it is small: the phone searches it at every letter without asking again.
-        app.MapGet("/api/movies", async (AppDbContext db, CancellationToken ct) =>
-            await db.Movies.Where(m => m.Listed).OrderBy(m => m.Letters).Select(m => new ListedMovie(m.Id, m.Title, m.Letters, m.Year)).ToListAsync(ct)).AllowAnonymous();
+        app.MapGet("/api/movies", async (string? language, AppDbContext db, CancellationToken ct) =>
+        {
+            // Text, because a language in the address would only match with its capital letter. A page from before the languages names none: Tamil.
+            Enum.TryParse(language, ignoreCase: true, out Language chosen);
+            return await db.Movies.Where(m => m.Listed && m.Language == chosen).OrderBy(m => m.Letters).Select(m => new ListedMovie(m.Id, m.Title, m.Letters, m.Year)).ToListAsync(ct);
+        }).AllowAnonymous();
 
         app.MapPost("/api/rooms/{code}/queue", AddAsync).AllowAnonymous();
         app.MapDelete("/api/rooms/{code}/queue/{id:guid}", RemoveAsync).AllowAnonymous();
@@ -42,7 +46,7 @@ public static class MovieEndpoints
             }
 
             var mine = await db.QueuedMovies.Where(q => q.RoomId == room.Id && q.PlayerId == me.Id).Select(q => q.MovieId).ToListAsync(ct);
-            var movie = await FindAsync(input.MovieId, title, db, ct);
+            var movie = await FindAsync(input.MovieId, title, room.Language, db, ct);
             if (movie is null || !mine.Contains(movie.Id))
             {
                 if ((movie is null && input.MovieId is not null) ||
@@ -54,7 +58,7 @@ public static class MovieEndpoints
 
                 if (movie is null or { Listed: false })
                 {
-                    movie = await CountTypedAsync(movie?.Title ?? title, db, clock, ct);
+                    movie = await CountTypedAsync(movie?.Title ?? title, room.Language, db, clock, ct);
                 }
 
                 db.QueuedMovies.Add(new QueuedMovie
@@ -62,6 +66,7 @@ public static class MovieEndpoints
                     Id = Guid.CreateVersion7(clock.GetUtcNow()),
                     RoomId = room.Id,
                     Team = me.Team,
+                    Language = room.Language,
                     PlayerId = me.Id,
                     MovieId = movie.Id,
                 });
@@ -91,15 +96,16 @@ public static class MovieEndpoints
         }, () => TypedResults.NotFound(), ct);
 
     /// <summary>Someone who types the exact name of a listed movie means that movie, so it cannot come twice.</summary>
-    private static async Task<Movie?> FindAsync(Guid? id, string title, AppDbContext db, CancellationToken ct)
+    private static async Task<Movie?> FindAsync(Guid? id, string title, Language language, AppDbContext db, CancellationToken ct)
     {
         if (id is not null)
         {
-            return await db.Movies.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id && m.Listed, ct);
+            return await db.Movies.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id && m.Listed && m.Language == language, ct);
         }
 
 #pragma warning disable CA1304, CA1311, CA1862 // This runs in the database, which has one culture.
         return await db.Movies.AsNoTracking()
+            .Where(m => m.Language == language || !m.Listed)
             .Where(m => m.Title.ToLower() == title.ToLower() || m.Letters.ToLower() == title.ToLower())
             .OrderByDescending(m => m.Listed).ThenByDescending(m => m.Year)
             .FirstOrDefaultAsync(ct);
@@ -115,10 +121,10 @@ public static class MovieEndpoints
         await db.QueuedMovies.AnyAsync(q => q.RoomId == room.Id && q.Team == me.Team && q.MovieId == movieId, ct);
 
     /// <summary>One row for each title, also when two rooms type it at the same moment.</summary>
-    private static async Task<Movie> CountTypedAsync(string title, AppDbContext db, TimeProvider clock, CancellationToken ct) =>
+    private static async Task<Movie> CountTypedAsync(string title, Language language, AppDbContext db, TimeProvider clock, CancellationToken ct) =>
         (await db.Movies.FromSql($"""
-            insert into movies (id, title, letters, year, listed, times_typed)
-            values ({Guid.CreateVersion7(clock.GetUtcNow())}, {title}, '', 0, false, 1)
+            insert into movies (id, title, letters, year, listed, times_typed, language)
+            values ({Guid.CreateVersion7(clock.GetUtcNow())}, {title}, '', 0, false, 1, {language.ToString()})
             on conflict (title, year) do update set times_typed = movies.times_typed + 1
             returning *
             """).AsNoTracking().ToListAsync(ct)).Single();

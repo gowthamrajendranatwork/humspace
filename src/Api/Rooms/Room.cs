@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Api.Movies;
 
 namespace Api.Rooms;
 
@@ -36,6 +37,9 @@ public class Room
 
     /// <summary>Goes up with every change, so a device can ask "anything newer than 41?".</summary>
     public long Version { get; set; }
+
+    /// <summary>One for everybody, because mixing them confuses people. It can change between games.</summary>
+    public Language Language { get; set; }
 
     /// <summary>When the clock of the running game changes something by itself, such as "time is up". See Play.Settle.</summary>
     public DateTimeOffset? DueAt { get; set; }

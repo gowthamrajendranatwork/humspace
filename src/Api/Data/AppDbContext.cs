@@ -87,6 +87,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(r => r.ClosedAt).HasColumnName("closed_at");
             e.Property(r => r.Version).HasColumnName("version");
             e.Property(r => r.DueAt).HasColumnName("due_at");
+            e.Property(r => r.Language).HasColumnName("language").HasMaxLength(20).HasConversion<string>().HasDefaultValue(Language.Tamil);
             e.HasOne<Account>().WithMany().HasForeignKey(r => r.HostId);
             e.HasIndex(r => r.Code).IsUnique().HasFilter("closed_at is null"); // An ended room's code can be used again.
             e.HasIndex(r => r.ClosesAt);
@@ -117,6 +118,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(m => m.Year).HasColumnName("year");
             e.Property(m => m.Listed).HasColumnName("listed");
             e.Property(m => m.TimesTyped).HasColumnName("times_typed");
+            e.Property(m => m.Language).HasColumnName("language").HasMaxLength(20).HasConversion<string>().HasDefaultValue(Language.Tamil);
             e.HasIndex(m => new { m.Title, m.Year }).IsUnique();
         });
 
@@ -126,6 +128,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(q => q.Id).HasColumnName("id");
             e.Property(q => q.RoomId).HasColumnName("room_id");
             e.Property(q => q.Team).HasColumnName("team").HasMaxLength(10).HasConversion<string>();
+            e.Property(q => q.Language).HasColumnName("language").HasMaxLength(20).HasConversion<string>().HasDefaultValue(Language.Tamil);
             e.Property(q => q.PlayerId).HasColumnName("player_id");
             e.Property(q => q.MovieId).HasColumnName("movie_id");
             e.HasOne<Room>().WithMany().HasForeignKey(q => q.RoomId);
