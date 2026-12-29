@@ -72,7 +72,7 @@ public record GameView(
             turn.StartedAt is not null ? turn.Seconds : play.Game.TimersOff ? null : round.Seconds,
             round.BonusSeconds,
             turn.UsedAt(now),
-            turn.ClaimedAt is { } claimed ? (int)Math.Max(0, (claimed + Play.TimeToObject - now).TotalMilliseconds) : null,
+            turn.ClaimedAt is { } claimed ? (int)Math.Max(0, (claimed + play.TimeToObject - now).TotalMilliseconds) : null,
             movie?.Id,
             isActor || isReferee ? movie?.Title : null,
             isActor && stage == Stage.Shown && !turn.Swapped,

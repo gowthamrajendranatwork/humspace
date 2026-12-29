@@ -18,6 +18,7 @@ const room: RoomView = {
   gamesLeft: null,
   game: null,
   queue: [],
+  language: "tamil",
 }
 const turn: Turn = {
   id: "t1",
@@ -568,11 +569,11 @@ test("a player finds a movie in either script, or types their own, and removes o
   const { calls } = renderApp("/room/KMTR", {
     "GET /auth/session": signedOut,
     [`GET ${url}`]: { body: { ...room, me: "1" } },
-    "GET /api/movies": { body: movieList },
+    "GET /api/movies?language=tamil": { body: movieList },
     [`POST ${url}/queue`]: () => ({ status, body: { ...room, version: 4, me: "1", queue: queued } }),
     [`DELETE ${url}/queue/q1`]: { body: { ...room, version: 5, me: "1" } },
   })
-  expect(await screen.findByRole("heading", { name: "Movies for Blue to act" })).toBeVisible()
+  expect(await screen.findByRole("heading", { name: "Tamil movies for Blue to act" })).toBeVisible()
   const input = screen.getByLabelText("Add a movie")
   const options = screen.getByRole.bind(screen, "list", { name: "Movies to add" })
 
@@ -611,19 +612,31 @@ test("the first page leads to the privacy page", async () => {
   expect(screen.getByRole("link", { name: /@/ })).toHaveAttribute("href", expect.stringMatching(/^mailto:/))
 })
 
-test("a phone can show the English letters, and remembers it", async () => {
+test("a phone can hide the English letters, and remembers it", async () => {
   const user = userEvent.setup()
   localStorage.clear()
   const answers = { "GET /auth/session": signedOut, [`GET ${url}`]: { body: during({ ...acting, title: "கில்லி", letters: "Ghilli" }, { me: "2" }) } }
   renderApp("/room/KMTR", answers)
-  const show = await screen.findByRole("button", { name: "Show in English letters" })
+  expect(await screen.findByText("Ghilli")).toBeVisible()
+  await user.click(screen.getByRole("button", { name: "Hide English letters" }))
   expect(screen.queryByText("Ghilli")).not.toBeInTheDocument()
-  await user.click(show)
-  expect(screen.getByText("Ghilli")).toBeVisible()
   cleanup()
   renderApp("/room/KMTR", answers)
-  await user.click(await screen.findByRole("button", { name: "Hide English letters" }))
-  expect(screen.queryByText("Ghilli")).not.toBeInTheDocument()
+  await user.click(await screen.findByRole("button", { name: "Show in English letters" }))
+  expect(screen.getByText("Ghilli")).toBeVisible()
+})
+
+test("the host chooses the language of the movies", async () => {
+  const user = userEvent.setup()
+  const { calls } = renderApp("/room/KMTR", {
+    "GET /auth/session": signedIn,
+    [`GET ${url}`]: { body: { ...room, me: "1", isHost: true } },
+    [`PUT ${url}/language`]: { body: { ...room, version: 4, me: "1", isHost: true, language: "english" } },
+  })
+  expect(await screen.findByRole("radio", { name: "Tamil" })).toBeChecked()
+  await user.click(screen.getByRole("radio", { name: "English" }))
+  expect(await screen.findByRole("heading", { name: "English movies for Blue to act" })).toBeVisible()
+  expect(sentTo(calls, "PUT", `${url}/language`)).toEqual([{ language: "english" }])
 })
 
 test("the host hands a turn to another player", async () => {

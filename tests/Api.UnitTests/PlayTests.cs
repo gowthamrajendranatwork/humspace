@@ -20,7 +20,7 @@ public class PlayTests
     private Sender Rival => new(players.First(p => p.Team != play.Turn!.Team), false);
     private Sender Teammate => new(players.First(p => p.Team == play.Turn!.Team && p.Id != play.Turn.ActorId), false);
 
-    private void StartGame(params int[] rounds) => play = Play.Start(new Room { Id = Guid.NewGuid() }, rounds, false, Team.Red, players, now);
+    private void StartGame(params int[] rounds) => play = Play.Start(new Room { Id = Guid.NewGuid() }, rounds, false, Team.Red, players, TimeSpan.FromSeconds(5), now);
 
     private void Wait(double seconds)
     {
@@ -166,7 +166,7 @@ public class PlayTests
         Act();
         Wait(55);
         Do(Move.TheyGotIt, Actor);
-        Wait(9);
+        Wait(4);
         Assert.Equal((Stage.Claimed, 1000), (See(Tv).Turn!.Stage, See(Tv).Turn!.ObjectMs));
         Wait(1);
         Assert.Equal((Result.Guessed, Decider.Actor, 2), (play.Movies[0].Result, play.Movies[0].DecidedBy, play.Movies[0].Points));
@@ -179,7 +179,7 @@ public class PlayTests
         Act();
         Wait(100);
         Do(Move.TheyGotIt, Actor);
-        Wait(8);
+        Wait(4);
         Do(Move.NotYet, Rival);
         Wait(19);
         Assert.Equal(119_000, See(Tv).Turn!.UsedMs);
@@ -360,10 +360,12 @@ public class PlayTests
         Assert.True(play.Game.Counted);
     }
 
-    [Fact]
-    public void The_main_list_is_clean()
+    [Theory]
+    [InlineData(Language.Tamil)]
+    [InlineData(Language.English)]
+    public void The_main_list_is_clean(Language language)
     {
-        var list = MainList.Read().ToList();
+        var list = MainList.Read(language).ToList();
         Assert.True(list.Count >= 150);
         Assert.Equal(list.Count, list.Distinct().Count());
         Assert.All(list, m => Assert.True(m.Title.Length is > 0 and <= Movie.MaxTitle && m.Letters.Length > 0 && m.Year is > 1930 and < 2030, m.Title));
@@ -446,7 +448,7 @@ public class PlayTests
         Assert.Equal((Stage.Acting, 50000), (See(Tv).Turn!.Stage, See(Tv).Turn!.UsedMs));
 
         Rapid(Move.TheyGotIt, Actor);
-        Wait(13); // Three seconds late: they are not taken from the actor.
+        Wait(8); // Three seconds late: they are not taken from the actor.
         DealNext();
         Assert.Equal((Stage.Acting, 50000, 2), (See(Tv).Turn!.Stage, See(Tv).Turn!.UsedMs, play.Score(Team.Red)));
     }
@@ -454,7 +456,7 @@ public class PlayTests
     [Fact]
     public void Rapid_fire_without_timers_is_three_movies()
     {
-        play = Play.Start(new Room { Id = Guid.NewGuid() }, [3], true, Team.Red, players, now);
+        play = Play.Start(new Room { Id = Guid.NewGuid() }, [3], true, Team.Red, players, TimeSpan.FromSeconds(5), now);
         Act();
         Rapid(Move.GotIt, Rival);
         Rapid(Move.Skip, Actor);

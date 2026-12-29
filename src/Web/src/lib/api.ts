@@ -3,6 +3,7 @@ import { QueryCache, QueryClient, MutationCache, queryOptions } from "@tanstack/
 export type Session = { signedIn: boolean; name: string | null }
 export type Account = { name: string; canHost: boolean; isOwner: boolean }
 export type OpenRoom = { code: string; closesAt: string }
+export type Language = "tamil" | "english"
 export type Team = "red" | "blue"
 export type Player = { id: string; name: string; team: Team; onBreak: boolean }
 export type Join = Pick<Player, "name" | "team">
@@ -72,6 +73,7 @@ export type RoomView = {
   game: Game | null
   /** Your own movies, and during a game your whole team's. */
   queue: Queued[]
+  language: Language
 }
 /** With the moment it arrived on this device, so a clock can run on from there. A phone whose own clock is wrong still counts right. */
 export type Room = RoomView & { receivedAt: number }
@@ -110,8 +112,8 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
 
 async function callRoom(path: string, method?: string, body?: unknown): Promise<Room | undefined> {
   const room = await call<RoomView | undefined>(path, method, body)
-  // While a release rolls out, the version before may answer this page. It knows no queue yet.
-  return room && { ...room, queue: room.queue ?? [], receivedAt: Date.now() }
+  // While a release rolls out, the version before may answer this page. It knows no languages yet.
+  return room && { ...room, language: room.language ?? "tamil", receivedAt: Date.now() }
 }
 
 /** For the calls that always return the room. Only asking for news can return nothing. */
@@ -125,6 +127,7 @@ export const api = {
   join: (code: string, join: Join) => changeRoom(`/api/rooms/${code}/me`, "PUT", join),
   removePlayer: (code: string, id: string) => call<void>(`/api/rooms/${code}/players/${id}`, "DELETE"),
   setBreak: (code: string, id: string, onBreak: boolean) => call<void>(`/api/rooms/${code}/players/${id}/break`, "PUT", { onBreak }),
+  chooseLanguage: (code: string, language: Language) => changeRoom(`/api/rooms/${code}/language`, "PUT", { language }),
   startGame: (code: string, game: NewGame) => changeRoom(`/api/rooms/${code}/game`, "POST", game),
   changeGame: (code: string, settings: GameSettings) => changeRoom(`/api/rooms/${code}/game`, "PUT", settings),
   endGame: (code: string) => changeRoom(`/api/rooms/${code}/game`, "DELETE"),
@@ -138,7 +141,8 @@ export const api = {
 
 export const sessionQuery = queryOptions({ queryKey: ["session"], queryFn: () => call<Session>("/auth/session"), staleTime: Infinity })
 export const accountQuery = queryOptions({ queryKey: ["account"], queryFn: () => call<Account>("/api/account") })
-export const moviesQuery = queryOptions({ queryKey: ["movies"], queryFn: () => call<Movie[]>("/api/movies"), staleTime: Infinity })
+export const moviesQuery = (language: Language) =>
+  queryOptions({ queryKey: ["movies", language], queryFn: () => call<Movie[]>(`/api/movies?language=${language}`), staleTime: Infinity })
 export const openRoomsQuery = queryOptions({ queryKey: ["rooms"], queryFn: () => call<OpenRoom[]>("/api/rooms") })
 export const hostsQuery = queryOptions({ queryKey: ["owner", "hosts"], queryFn: () => call<Host[]>("/api/owner/hosts") })
 export const codesQuery = queryOptions({ queryKey: ["owner", "codes"], queryFn: () => call<Code[]>("/api/owner/codes") })

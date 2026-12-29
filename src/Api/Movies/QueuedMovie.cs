@@ -13,6 +13,9 @@ public class QueuedMovie
 
     /// <summary>The team that queued it. The other team acts it.</summary>
     public Team Team { get; init; }
+
+    /// <summary>What the room played in then. It waits when the room changes to another language, and comes back with it.</summary>
+    public Language Language { get; init; }
     public Guid PlayerId { get; init; }
     public Guid MovieId { get; init; }
 }

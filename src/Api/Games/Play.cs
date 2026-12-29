@@ -33,10 +33,10 @@ public record Sender(Player? Player, bool IsHost);
 /// <param name="turns">All turns of the game, in order.</param>
 /// <param name="movies">All movies dealt in the game, in order.</param>
 /// <param name="players">Everyone in the room now.</param>
-public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnlyList<Player> players)
+/// <param name="timeToObject">How long the rivals have to object to "They got it!".</param>
+public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnlyList<Player> players, TimeSpan timeToObject)
 {
-    /// <summary>How long the rivals have to object to "They got it!".</summary>
-    public static readonly TimeSpan TimeToObject = TimeSpan.FromSeconds(10);
+    public TimeSpan TimeToObject => timeToObject;
 
     public Game Game => game;
     public IReadOnlyList<Turn> Turns => turns;
@@ -58,7 +58,7 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
 
     public int Score(Team team) => turns.Where(t => t.Team == team).Sum(t => movies.Where(m => m.TurnId == t.Id).Sum(m => m.Points));
 
-    public static Play Start(Room room, IReadOnlyList<int> rounds, bool timersOff, Team firstTeam, IReadOnlyList<Player> players, DateTimeOffset now)
+    public static Play Start(Room room, IReadOnlyList<int> rounds, bool timersOff, Team firstTeam, IReadOnlyList<Player> players, TimeSpan timeToObject, DateTimeOffset now)
     {
         var game = new Game
         {
@@ -71,7 +71,7 @@ public class Play(Game game, List<Turn> turns, List<TurnMovie> movies, IReadOnly
             Round = rounds.Min(),
             TimersOff = timersOff,
         };
-        var play = new Play(game, [], [], players);
+        var play = new Play(game, [], [], players, timeToObject);
         game.TurnsPerTeam = play.LargerTeam();
         play.NextTurn(now);
         return play;

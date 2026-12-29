@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Api.Accounts;
 using Api.Data;
 using Api.Games;
+using Api.Movies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Rooms;
@@ -12,14 +13,16 @@ public record PlayerView(Guid Id, string Name, Team Team, bool OnBreak);
 /// <param name="GamesLeft">Only for the host. Empty means no limit.</param>
 public record RoomView(
     string Code, long Version, DateTimeOffset ClosesAt, IReadOnlyList<PlayerView> Players, Guid? Me, bool IsHost, int? GamesLeft, GameView? Game,
-    IReadOnlyList<QueuedView> Queue);
+    IReadOnlyList<QueuedView> Queue, Language Language);
 
 /// <summary>A movie this team keeps for the other team.</summary>
 public record QueuedView(Guid Id, string Title, bool Mine);
 
 /// <summary>Finds, locks, changes and shows a room with its game.</summary>
-public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accounts)
+public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accounts, IConfiguration configuration)
 {
+    /// <summary>One setting for the whole site, in appsettings.json. Hosts have enough to choose.</summary>
+    public TimeSpan TimeToObject { get; } = TimeSpan.FromSeconds(configuration.GetValue("Games:SecondsToObject", 5));
     private Play? play;
 
     public static string Clean(string code) => code.Trim().ToUpperInvariant();
@@ -119,7 +122,8 @@ public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accou
             sender.IsHost,
             sender.IsHost ? await GamesLeftAsync(room.HostId, user, ct) : null,
             play is null ? null : GameView.For(play, sender, await ActorNameAsync(play, ct), await LettersAsync(play, ct), clock.GetUtcNow()),
-            await QueueAsync(room, sender, ct));
+            await QueueAsync(room, sender, ct),
+            room.Language);
     }
 
     /// <summary>
@@ -135,7 +139,7 @@ public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accou
 
         var all = play is { Game.EndedAt: null };
         return await db.QueuedMovies
-            .Where(q => q.RoomId == room.Id && q.Team == me.Team && (all || q.PlayerId == me.Id))
+            .Where(q => q.RoomId == room.Id && q.Team == me.Team && q.Language == room.Language && (all || q.PlayerId == me.Id))
 
             // Hidden only once it is decided. A movie that vanished when the other team's queue dealt it would be a hint.
             .Where(q => !db.TurnMovies.Any(t => t.RoomId == room.Id && t.MovieId == q.MovieId && t.Result != null))
@@ -153,9 +157,9 @@ public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accou
         var rivals = dealing.Turn!.Team == Team.Red ? Team.Blue : Team.Red;
         var unplayed = db.Movies.Where(m => !db.TurnMovies.Any(t => t.RoomId == room.Id && t.MovieId == m.Id));
         var movie =
-            await unplayed.Where(m => db.QueuedMovies.Any(q => q.RoomId == room.Id && q.Team == rivals && q.MovieId == m.Id))
+            await unplayed.Where(m => db.QueuedMovies.Any(q => q.RoomId == room.Id && q.Team == rivals && q.Language == room.Language && q.MovieId == m.Id))
                 .OrderBy(_ => EF.Functions.Random()).FirstOrDefaultAsync(ct) ??
-            await unplayed.Where(m => m.Listed && !db.QueuedMovies.Any(q => q.RoomId == room.Id && q.MovieId == m.Id))
+            await unplayed.Where(m => m.Listed && m.Language == room.Language && !db.QueuedMovies.Any(q => q.RoomId == room.Id && q.MovieId == m.Id))
                 .OrderBy(_ => EF.Functions.Random()).FirstOrDefaultAsync(ct);
         if (movie is null)
         {
@@ -209,11 +213,11 @@ public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accou
 
         var turns = await db.Turns.Where(t => t.GameId == game.Id).OrderBy(t => t.Number).ToListAsync(ct);
         var movies = await db.TurnMovies.Where(m => db.Turns.Any(t => t.Id == m.TurnId && t.GameId == game.Id)).OrderBy(m => m.DealtAt).ThenBy(m => m.Id).ToListAsync(ct);
-        return new Play(game, turns, movies, await PresentAsync(room, ct));
+        return new Play(game, turns, movies, await PresentAsync(room, ct), TimeToObject);
     }
 
     private async Task RefreshPlayersAsync(Room room, CancellationToken ct) =>
-        play = new Play(play!.Game, [.. play.Turns], [.. play.Movies], await PresentAsync(room, ct));
+        play = new Play(play!.Game, [.. play.Turns], [.. play.Movies], await PresentAsync(room, ct), TimeToObject);
 
     /// <summary>Tells the database about turns and movies that the rules added or removed.</summary>
     private void Track(Play changed)
@@ -228,9 +232,9 @@ public class RoomState(AppDbContext db, TimeProvider clock, CurrentAccount accou
         db.Turns.RemoveRange(db.Turns.Local.Where(t => t.GameId == changed.Game.Id).Except(changed.Turns).ToList());
     }
 
-    /// <summary>A movie that someone typed has none. GameView decides who gets to see them.</summary>
+    /// <summary>A movie that someone typed has none, and neither has an English one. GameView decides who gets to see them.</summary>
     private async Task<string?> LettersAsync(Play shown, CancellationToken ct) =>
-        shown.Movie?.MovieId is { } id ? await db.Movies.Where(m => m.Id == id && m.Letters != "").Select(m => m.Letters).SingleOrDefaultAsync(ct) : null;
+        shown.Movie?.MovieId is { } id ? await db.Movies.Where(m => m.Id == id && m.Letters != "" && m.Letters != m.Title).Select(m => m.Letters).SingleOrDefaultAsync(ct) : null;
 
     /// <summary>The last actor may have left the room since.</summary>
     private async Task<string?> ActorNameAsync(Play shown, CancellationToken ct) =>

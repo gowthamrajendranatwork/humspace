@@ -1,5 +1,12 @@
 namespace Api.Movies;
 
+/// <summary>To add one: a name here, a file with its name in this folder, and its name in the web app.</summary>
+public enum Language
+{
+    Tamil,
+    English,
+}
+
 /// <summary>A movie on the main list, which the game picks from when a team has nothing better in mind.</summary>
 public class Movie
 {
@@ -7,11 +14,12 @@ public class Movie
 
     public Guid Id { get; init; }
 
-    /// <summary>In Tamil script, as players see it.</summary>
+    /// <summary>In the script of its language, as players see it.</summary>
     public string Title { get; init; } = "";
 
-    /// <summary>The same title in English letters, for searching.</summary>
+    /// <summary>The same title in English letters, for searching, and for people who don't read the script.</summary>
     public string Letters { get; init; } = "";
+    public Language Language { get; set; }
     public int Year { get; init; } // 0 when a player typed it.
 
     /// <summary>

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { api, hasStatus, moviesQuery, type Player, type Room } from "@/lib/api"
 import { findMovies } from "@/lib/find-movies"
+import { languages } from "@/lib/languages"
 import { teams } from "@/lib/teams"
 import { useRoomChange } from "@/lib/use-room-change"
 
@@ -15,7 +16,7 @@ const maxForOnePlayer = 20
 /** The movies that your team keeps for the other team to act. */
 export function MovieQueue({ room, me }: { room: Room; me: Player }) {
   const [text, setText] = useState("")
-  const movies = useQuery({ ...moviesQuery, enabled: text !== "" })
+  const movies = useQuery({ ...moviesQuery(room.language), enabled: text !== "" })
   const add = useRoomChange(
     room.code,
     (movie: { movieId: string } | { title: string }) => api.queueMovie(room.code, movie),
@@ -23,6 +24,7 @@ export function MovieQueue({ room, me }: { room: Room; me: Player }) {
   )
   const remove = useRoomChange(room.code, (id: string) => api.unqueueMovie(room.code, id))
   const other = teams[me.team === "red" ? "blue" : "red"].name
+  const { name: language, tag, hint } = languages[room.language]
   const title = text.trim()
   const found = findMovies(movies.data ?? [], title)
   const full = room.queue.filter((q) => q.mine).length >= maxForOnePlayer
@@ -31,7 +33,7 @@ export function MovieQueue({ room, me }: { room: Room; me: Player }) {
 
   return (
     <section className="space-y-4 rounded-3xl border bg-card p-6">
-      <h2 className="text-xl font-semibold">Movies for {other} to act</h2>
+      <h2 className="text-xl font-semibold">{language} movies for {other} to act</h2>
       <p>
         {playing ? "Your whole team sees this list." : "Only you see the movies you add, until the game starts."} Keep it away from {other}. When it's empty,
         they get movies from our list.
@@ -48,18 +50,18 @@ export function MovieQueue({ room, me }: { room: Room; me: Player }) {
             maxLength={120}
             autoComplete="off"
             autoCorrect="off"
-            placeholder="Tamil or English letters"
+            placeholder={hint}
           />
           {title && (
             <ul aria-label="Movies to add" className="divide-y rounded-2xl border">
               {found.map((movie) => (
                 <li key={movie.id}>
                   <Choice onClick={() => choose({ movieId: movie.id })} disabled={add.isPending}>
-                    <span lang="ta" className="block font-semibold">
+                    <span lang={tag} className="block font-semibold">
                       {movie.title}
                     </span>
                     <span className="block text-sm text-muted-foreground">
-                      {movie.letters}, {movie.year}
+                      {movie.letters === movie.title ? movie.year : `${movie.letters}, ${movie.year}`}
                     </span>
                   </Choice>
                 </li>
@@ -77,7 +79,7 @@ export function MovieQueue({ room, me }: { room: Room; me: Player }) {
         <ul aria-label={`Waiting for ${other}`} className="divide-y rounded-2xl border">
           {room.queue.map((queued) => (
             <li key={queued.id} className="flex min-h-12 items-center justify-between gap-2 pl-4">
-              <span lang="ta" className="min-w-0 py-2 break-words">
+              <span lang={tag} className="min-w-0 py-2 break-words">
                 {queued.title}
               </span>
               <Button variant="ghost" size="icon" className="shrink-0" aria-label={`Remove ${queued.title}`} onClick={() => remove.mutate(queued.id)}>

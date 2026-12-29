@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Api.Accounts;
 using Api.Data;
 using Api.Games;
+using Api.Movies;
 using Api.Platform;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,8 @@ public record Join(
 
 public record Break(bool OnBreak);
 
+public record ChooseLanguage([property: Required] Language? Language);
+
 public static class RoomEndpoints
 {
     public static void MapRooms(this WebApplication app)
@@ -27,12 +30,33 @@ public static class RoomEndpoints
         rooms.MapPost("/", OpenAsync);
         rooms.MapDelete("/{code}", CloseAsync);
 
+        rooms.MapPut("/{code}/language", LanguageAsync);
+
         // Players and the TV never sign in.
         rooms.MapGet("/{code}", ViewAsync).AllowAnonymous();
         rooms.MapPut("/{code}/me", JoinAsync).AllowAnonymous();
         rooms.MapDelete("/{code}/players/{id:guid}", RemoveAsync).AllowAnonymous();
         rooms.MapPut("/{code}/players/{id:guid}/break", BreakAsync).AllowAnonymous();
     }
+
+    private static Task<Results<Ok<RoomView>, NotFound, Conflict>> LanguageAsync(
+        string code, ChooseLanguage input, HttpContext http, RoomState rooms, Device device, CancellationToken ct) =>
+        rooms.ChangeAsync(code, async Task<Results<Ok<RoomView>, NotFound, Conflict>> (room, play) =>
+        {
+            var sender = await rooms.WhoAsync(room, device.Find(http), http.User, ct);
+            if (!sender.IsHost)
+            {
+                return TypedResults.NotFound();
+            }
+
+            if (play is { Game.EndedAt: null })
+            {
+                return TypedResults.Conflict();
+            }
+
+            room.Language = input.Language!.Value;
+            return TypedResults.Ok(await rooms.SaveAndViewAsync(room, sender, http.User, ct));
+        }, () => TypedResults.NotFound(), ct);
 
     private static async Task<IEnumerable<OpenRoom>> MineAsync(ClaimsPrincipal user, AppDbContext db, RoomState rooms, CancellationToken ct)
     {
